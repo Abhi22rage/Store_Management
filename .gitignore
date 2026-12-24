@@ -1,2 +1,4 @@
 .agent
-
+*.png
+*.md
+*.sql
