@@ -92,12 +92,15 @@ class _InventoryItemFormState extends State<InventoryItemForm> {
     _sizeController = TextEditingController(text: initialSize);
 
     if (isEdit) {
-      _hasVariants =
-          item['hasVariants'] == true ||
-          (item['variants'] != null && (item['variants'] as List).isNotEmpty);
+      final rawVars = (item['variants'] as List?) ?? [];
+      final bool hasMatrixEntries = rawVars.length > 1 ||
+          (rawVars.length == 1 &&
+              rawVars.first is Map &&
+              (((rawVars.first as Map)['sizes'] as List?)?.length ?? 0) > 1);
+      _hasVariants = item['hasVariants'] == true || hasMatrixEntries;
       _isInitiallyVariantItem = _hasVariants;
-      if (item['variants'] != null && (item['variants'] as List).isNotEmpty) {
-        _variants = (item['variants'] as List)
+      if (_hasVariants && rawVars.isNotEmpty) {
+        _variants = rawVars
             .map(
               (v) => ItemVariant.fromJson(Map<String, dynamic>.from(v as Map)),
             )
@@ -222,6 +225,28 @@ class _InventoryItemFormState extends State<InventoryItemForm> {
 
       List<Map<String, dynamic>> variantsPayload = [];
       if (_hasVariants) {
+        // Upload any newly picked variant images
+        for (var v in _variants) {
+          if (v.imageFile != null) {
+            try {
+              final uploadedUrl = await _apiService.uploadImage(v.imageFile!);
+              if (uploadedUrl.isNotEmpty) {
+                v.imageUrl = uploadedUrl;
+                v.imageFile = null;
+              }
+            } catch (e) {
+              debugPrint('[InventoryItemForm] Variant image upload error: $e');
+            }
+          }
+        }
+
+        // Persistently save variant images to DataRepository cache
+        await DataRepository().saveVariantImages(
+          widget.item?['id']?.toString(),
+          _nameController.text.trim(),
+          _variants,
+        );
+
         variantsPayload = _variants.map((v) => v.toJson()).toList();
         int totalMatStock = 0;
         double minCost = double.infinity;
@@ -255,6 +280,15 @@ class _InventoryItemFormState extends State<InventoryItemForm> {
             '${name.isNotEmpty ? name : "PRD"}${color.isNotEmpty ? "-$color" : ""}${size.isNotEmpty ? "-$size" : ""}';
       }
 
+      final rawSizeInput = _sizeController.text.trim();
+      final bool isNewWithoutSizeAndStock =
+          widget.item == null &&
+          !_hasVariants &&
+          rawSizeInput.isEmpty &&
+          finalStock == 0;
+      final resolvedSingleSize =
+          isNewWithoutSizeAndStock ? 'Standard' : rawSizeInput;
+
       final itemData = {
         'name': _nameController.text,
         'price': finalPrice,
@@ -263,7 +297,7 @@ class _InventoryItemFormState extends State<InventoryItemForm> {
         'color': _colorController.text.trim(),
         'category': finalCat,
         'primeCategory': _selectedPrime,
-        'size': _sizeController.text.trim(),
+        'size': _hasVariants ? rawSizeInput : resolvedSingleSize,
         'barcode': finalBarcode,
         'hasVariants': _hasVariants,
         'variants': variantsPayload,
@@ -420,12 +454,13 @@ class _InventoryItemFormState extends State<InventoryItemForm> {
             const SizedBox(height: 16),
 
             // Variant Switch
-            Container(
-              decoration: BoxDecoration(
-                color: AppTheme.surfaceContainerLow,
+            Material(
+              color: AppTheme.surfaceContainerLow,
+              shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.outlineVariant),
+                side: const BorderSide(color: AppTheme.outlineVariant),
               ),
+              clipBehavior: Clip.antiAlias,
               child: SwitchListTile(
                 title: Text(
                   'Enable Multi-Size & Variant Matrix',
@@ -518,9 +553,10 @@ class _InventoryItemFormState extends State<InventoryItemForm> {
                   Expanded(
                     child: TextField(
                       controller: _sizeController,
-                      keyboardType: TextInputType.number,
+                      keyboardType: TextInputType.text,
                       decoration: const InputDecoration(
                         labelText: 'Size (Optional)',
+                        hintText: 'Default: Standard',
                         prefixIcon: Icon(Icons.straighten_outlined),
                       ),
                     ),

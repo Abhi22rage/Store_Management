@@ -1,6 +1,10 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:smart_store/src/core/models/item_variant_model.dart';
+import 'package:smart_store/src/presentation/common/image_cropper_dialog.dart';
 import 'package:smart_store/src/presentation/themes/app_theme.dart';
 
 class VariantMatrixBuilder extends StatefulWidget {
@@ -22,6 +26,7 @@ class VariantMatrixBuilder extends StatefulWidget {
 class _VariantMatrixBuilderState extends State<VariantMatrixBuilder> {
   late List<ItemVariant> _variants;
   final TextEditingController _newColorController = TextEditingController();
+  final ImagePicker _picker = ImagePicker();
 
   @override
   void initState() {
@@ -32,6 +37,130 @@ class _VariantMatrixBuilderState extends State<VariantMatrixBuilder> {
   void _notifyParent() {
     widget.onChanged(_variants);
     setState(() {});
+  }
+
+  Future<void> _pickVariantImage(ItemVariant variant) async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.camera_alt),
+            title: const Text('Camera'),
+            onTap: () => Navigator.pop(context, ImageSource.camera),
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_library),
+            title: const Text('Gallery'),
+            onTap: () => Navigator.pop(context, ImageSource.gallery),
+          ),
+        ],
+      ),
+    );
+
+    if (source != null) {
+      try {
+        final image = await _picker.pickImage(source: source);
+        if (image != null && mounted) {
+          final croppedFile = await ImageCropperDialog.cropImage(
+            context,
+            image,
+          );
+          if (croppedFile != null) {
+            setState(() {
+              variant.imageFile = croppedFile;
+            });
+            _notifyParent();
+          }
+        }
+      } catch (e) {
+        debugPrint('[VariantMatrixBuilder] Pick image error: $e');
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('Failed to pick image: $e')));
+        }
+      }
+    }
+  }
+
+  void _clearVariantImage(ItemVariant variant) {
+    setState(() {
+      variant.imageFile = null;
+      variant.imageUrl = '';
+    });
+    _notifyParent();
+  }
+
+  Widget _buildVariantImagePreview(ItemVariant variant) {
+    if (variant.imageFile != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: FutureBuilder<Uint8List>(
+          future: variant.imageFile!.readAsBytes(),
+          builder: (context, snapshot) {
+            if (snapshot.hasData) {
+              return Image.memory(snapshot.data!, fit: BoxFit.contain);
+            }
+            return const Center(
+              child: CircularProgressIndicator(strokeWidth: 2),
+            );
+          },
+        ),
+      );
+    }
+    if (variant.imageUrl.isNotEmpty) {
+      final imgUrl = variant.imageUrl;
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: imgUrl.startsWith('data:image/')
+            ? Image.memory(
+                base64Decode(imgUrl.split(',').last),
+                fit: BoxFit.contain,
+              )
+            : Image.network(
+                imgUrl,
+                fit: BoxFit.contain,
+                errorBuilder: (context, error, stackTrace) => const Icon(
+                  Icons.broken_image_outlined,
+                  size: 28,
+                  color: AppTheme.outline,
+                ),
+              ),
+      );
+    }
+    return const Icon(
+      Icons.add_a_photo_outlined,
+      size: 28,
+      color: AppTheme.outline,
+    );
+  }
+
+  Widget _buildVariantAvatarThumbnail(ItemVariant variant) {
+    if (variant.imageFile != null) {
+      return FutureBuilder<Uint8List>(
+        future: variant.imageFile!.readAsBytes(),
+        builder: (context, snapshot) {
+          if (snapshot.hasData) {
+            return Image.memory(snapshot.data!, fit: BoxFit.cover);
+          }
+          return Container(color: AppTheme.surfaceContainerLow);
+        },
+      );
+    }
+    if (variant.imageUrl.isNotEmpty) {
+      final imgUrl = variant.imageUrl;
+      return imgUrl.startsWith('data:image/')
+          ? Image.memory(base64Decode(imgUrl.split(',').last), fit: BoxFit.cover)
+          : Image.network(
+              imgUrl,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) =>
+                  const Icon(Icons.checkroom, size: 16),
+            );
+    }
+    return const SizedBox.shrink();
   }
 
   void _addVariantColor() {
@@ -568,6 +697,17 @@ class _VariantMatrixBuilderState extends State<VariantMatrixBuilder> {
         shape: const Border(), // remove divider
         title: Row(
           children: [
+            if (variant.imageFile != null || variant.imageUrl.isNotEmpty) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: _buildVariantAvatarThumbnail(variant),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
@@ -580,9 +720,12 @@ class _VariantMatrixBuilderState extends State<VariantMatrixBuilder> {
               ),
             ),
             const SizedBox(width: 12),
-            Text(
-              '${variant.sizes.length} Sizes | Total Stock: ${variant.totalStock}',
-              style: GoogleFonts.inter(fontSize: 12, color: AppTheme.onSurfaceVariant),
+            Expanded(
+              child: Text(
+                '${variant.sizes.length} Sizes | Total Stock: ${variant.totalStock}',
+                style: GoogleFonts.inter(fontSize: 12, color: AppTheme.onSurfaceVariant),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
@@ -596,37 +739,123 @@ class _VariantMatrixBuilderState extends State<VariantMatrixBuilder> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Quick Action Bar
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () => _showSizeGeneratorDialog(variant),
-                      icon: const Icon(Icons.straighten, size: 16),
-                      label: const Text('Generate Sizes'),
-                      style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => _showRateRuleDialog(variant),
-                      icon: const Icon(Icons.auto_awesome, size: 16),
-                      label: const Text('Auto Price Rule'),
-                      style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        setState(() {
-                          variant.generateBarcodes(widget.productName);
-                        });
-                        _notifyParent();
-                      },
-                      icon: const Icon(Icons.qr_code, size: 16),
-                      label: const Text('Auto Barcodes'),
-                      style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                    ),
-                  ],
+                // Variant Image & Action Section
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isNarrow = constraints.maxWidth < 420;
+                    final imageBox = GestureDetector(
+                      onTap: () => _pickVariantImage(variant),
+                      child: Container(
+                        width: 110,
+                        height: 110,
+                        decoration: BoxDecoration(
+                          color: AppTheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppTheme.outlineVariant),
+                        ),
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: _buildVariantImagePreview(variant),
+                            ),
+                            if (variant.imageFile != null || variant.imageUrl.isNotEmpty)
+                              Positioned(
+                                top: 6,
+                                right: 6,
+                                child: GestureDetector(
+                                  onTap: () => _clearVariantImage(variant),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: const BoxDecoration(
+                                      color: Colors.black54,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.close,
+                                      size: 14,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+
+                    final actionColumn = Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Variant Image (${variant.color.trim().isEmpty ? 'Default' : variant.color})',
+                          style: GoogleFonts.manrope(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Tap box to pick & crop photo for this variant. If left empty, parent item photo is used.',
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            color: AppTheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () => _showSizeGeneratorDialog(variant),
+                              icon: const Icon(Icons.straighten, size: 16),
+                              label: const Text('Generate Sizes'),
+                              style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => _showRateRuleDialog(variant),
+                              icon: const Icon(Icons.auto_awesome, size: 16),
+                              label: const Text('Auto Price Rule'),
+                              style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                setState(() {
+                                  variant.generateBarcodes(widget.productName);
+                                });
+                                _notifyParent();
+                              },
+                              icon: const Icon(Icons.qr_code, size: 16),
+                              label: const Text('Auto Barcodes'),
+                              style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+
+                    if (isNarrow) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Center(child: imageBox),
+                          const SizedBox(height: 12),
+                          actionColumn,
+                        ],
+                      );
+                    }
+
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        imageBox,
+                        const SizedBox(width: 16),
+                        Expanded(child: actionColumn),
+                      ],
+                    );
+                  },
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
 
                 // Size Matrix Table
                 if (variant.sizes.isEmpty)

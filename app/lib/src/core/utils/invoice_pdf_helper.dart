@@ -5,6 +5,8 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:smart_store/src/core/utils/pdf_title_helper.dart';
+import 'package:smart_store/src/core/utils/sales_invoice_helper.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class InvoicePdfHelper {
@@ -14,33 +16,37 @@ class InvoicePdfHelper {
     bool isThermal = false,
     Map<String, dynamic>? storeDetails,
   }) async {
-    final pdf = pw.Document();
-
-    final storeName = storeDetails?['store_name'] ??
-        storeDetails?['storeName'] ??
-        saleData['storeName'] ??
-        'SMART STORE';
-    final storeAddress = storeDetails?['store_address'] ??
-        storeDetails?['address'] ??
-        'Main Retail Market, City Center';
-    final storePhone = storeDetails?['store_phone'] ??
-        storeDetails?['phone'] ??
-        '+91 9876543210';
-    final storeGstin = storeDetails?['store_gstin'] ??
-        storeDetails?['gstin'] ??
-        '27AAAAA0000A1Z5';
-    final receiptTagline = storeDetails?['receipt_tagline'] ??
-        'Thank you for shopping with us!';
-
     final invoiceNumber = (saleData['invoiceNumber'] ??
             saleData['invoice_number'] ??
             'INV-${DateTime.now().millisecondsSinceEpoch % 100000}')
         .toString();
-    final rawDate = saleData['date'] ?? saleData['createdAt'];
-    DateTime saleDateTime = DateTime.now();
-    if (rawDate != null) {
-      saleDateTime = DateTime.tryParse(rawDate.toString()) ?? DateTime.now();
-    }
+    final pdf = pw.Document(
+      title: SalesInvoiceHelper.safePdfBaseName(invoiceNumber),
+    );
+
+    final storeName = (storeDetails?['store_name'] ??
+            storeDetails?['storeName'] ??
+            saleData['storeName'] ??
+            'SMART STORE')
+        .toString();
+    final storeAddress = (storeDetails?['store_address'] ??
+            storeDetails?['address'] ??
+            '')
+        .toString()
+        .trim();
+    final storePhone = (storeDetails?['store_phone'] ??
+            storeDetails?['phone'] ??
+            '')
+        .toString()
+        .trim();
+    final storeGstin = (storeDetails?['store_gstin'] ??
+            storeDetails?['gstin'] ??
+            '')
+        .toString()
+        .trim();
+    final receiptTagline = storeDetails?['receipt_tagline'] ??
+        'Thank you for shopping with us!';
+    final saleDateTime = SalesInvoiceHelper.parseSaleDateLocal(saleData);
     final dateFormatted = DateFormat('dd MMM yyyy, hh:mm a').format(saleDateTime);
 
     final customerName = (saleData['customerName'] ??
@@ -56,10 +62,7 @@ class InvoicePdfHelper {
             saleData['payment_method'] ??
             'UPI')
         .toString();
-    final paymentStatus = (saleData['paymentStatus'] ??
-            saleData['payment_status'] ??
-            'PAID')
-        .toString();
+    final paymentStatus = SalesInvoiceHelper.resolvePaymentStampStatus(saleData);
     final txnRef = (saleData['transactionRefId'] ??
             saleData['gateway_txn_id'] ??
             saleData['payment_details'] ??
@@ -96,8 +99,12 @@ class InvoicePdfHelper {
                   textAlign: pw.TextAlign.center,
                 ),
                 pw.SizedBox(height: 2),
-                pw.Text(storeAddress, style: const pw.TextStyle(fontSize: 8), textAlign: pw.TextAlign.center),
-                pw.Text('Tel: $storePhone | GSTIN: $storeGstin', style: const pw.TextStyle(fontSize: 8), textAlign: pw.TextAlign.center),
+                if (storeAddress.isNotEmpty)
+                  pw.Text(storeAddress, style: const pw.TextStyle(fontSize: 8), textAlign: pw.TextAlign.center),
+                if (storePhone.isNotEmpty)
+                  pw.Text('Tel: $storePhone', style: const pw.TextStyle(fontSize: 8), textAlign: pw.TextAlign.center),
+                if (storeGstin.isNotEmpty)
+                  pw.Text('GSTIN: $storeGstin', style: const pw.TextStyle(fontSize: 8), textAlign: pw.TextAlign.center),
                 pw.SizedBox(height: 6),
                 pw.Divider(thickness: 0.8, borderStyle: pw.BorderStyle.dashed),
                 pw.SizedBox(height: 4),
@@ -291,7 +298,8 @@ class InvoicePdfHelper {
                         ),
                       ),
                       pw.SizedBox(height: 3),
-                      pw.Text(storeAddress, style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700)),
+                      if (storeAddress.isNotEmpty)
+                        pw.Text(storeAddress, style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700)),
                       if (storePhone.isNotEmpty)
                         pw.Text('Phone: $storePhone', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
                       if (storeGstin.isNotEmpty)
@@ -678,11 +686,40 @@ class InvoicePdfHelper {
                           ),
                         ),
                         pw.SizedBox(height: 12),
-                        pw.Row(
-                          children: [
-                            pw.Text('Payment Mode: ', style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700)),
-                            pw.Text('$paymentMethod ($paymentStatus)', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 7.5, color: PdfColor.fromHex('#047857'))),
-                          ],
+                        pw.Builder(
+                          builder: (_) {
+                            final statusColor = paymentStatus == 'UNPAID'
+                                ? PdfColor.fromHex('#DC2626')
+                                : (paymentStatus == 'PENDING'
+                                    ? PdfColor.fromHex('#D97706')
+                                    : PdfColor.fromHex('#047857'));
+                            return pw.Row(
+                              children: [
+                                pw.Text('Payment Mode: ', style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700)),
+                                pw.Text(
+                                  '$paymentMethod ($paymentStatus)',
+                                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 7.5, color: statusColor),
+                                ),
+                                pw.SizedBox(width: 8),
+                                pw.Container(
+                                  padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: pw.BoxDecoration(
+                                    border: pw.Border.all(color: statusColor, width: 1.2),
+                                    borderRadius: pw.BorderRadius.circular(3),
+                                  ),
+                                  child: pw.Text(
+                                    paymentStatus,
+                                    style: pw.TextStyle(
+                                      fontWeight: pw.FontWeight.bold,
+                                      fontSize: 7,
+                                      letterSpacing: 0.8,
+                                      color: statusColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                         if (txnRef.isNotEmpty && txnRef != 'N/A')
                           pw.Padding(
@@ -882,9 +919,13 @@ class InvoicePdfHelper {
       isThermal: isThermal,
       storeDetails: storeDetails,
     );
-    await Printing.layoutPdf(
-      onLayout: (format) async => pdfBytes,
-      name: 'Invoice_$invoiceNumber.pdf',
+    final baseTitle = SalesInvoiceHelper.safePdfBaseName(invoiceNumber);
+    await withPdfDocumentTitle(
+      baseTitle,
+      () => Printing.layoutPdf(
+        onLayout: (format) async => pdfBytes,
+        name: SalesInvoiceHelper.safePdfFileName(invoiceNumber),
+      ),
     );
   }
 
@@ -903,7 +944,7 @@ class InvoicePdfHelper {
     );
     await Printing.sharePdf(
       bytes: pdfBytes,
-      filename: 'Invoice_$invoiceNumber.pdf',
+      filename: SalesInvoiceHelper.safePdfFileName(invoiceNumber),
     );
   }
 
@@ -929,7 +970,7 @@ class InvoicePdfHelper {
       // Attempt native file sharing
       final xFile = XFile.fromData(
         pdfBytes,
-        name: 'Invoice_$invoiceNumber.pdf',
+        name: SalesInvoiceHelper.safePdfFileName(invoiceNumber),
         mimeType: 'application/pdf',
       );
       await SharePlus.instance.share(

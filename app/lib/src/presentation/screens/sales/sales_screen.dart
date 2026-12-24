@@ -1,11 +1,8 @@
-import 'dart:io' as dart_io;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:smart_store/src/presentation/themes/app_theme.dart';
@@ -13,11 +10,13 @@ import 'package:smart_store/src/core/services/api_service.dart';
 import 'package:smart_store/src/core/services/data_repository.dart';
 import 'package:smart_store/src/core/services/export_service.dart';
 import 'package:smart_store/src/core/utils/csv_helper.dart';
+import 'package:smart_store/src/core/utils/sales_invoice_helper.dart';
 import 'package:smart_store/src/presentation/screens/dashboard/widgets/custom_range_picker.dart';
 import 'package:smart_store/src/core/services/branch_service.dart';
+import 'package:smart_store/src/core/services/store_profile_service.dart';
 import 'package:smart_store/src/core/models/item_variant_model.dart';
-import 'package:smart_store/src/core/services/upi_payment_service.dart';
-import 'package:smart_store/src/presentation/screens/sales/widgets/upi_payment_dialog.dart';
+// import 'package:smart_store/src/core/services/upi_payment_service.dart';
+// import 'package:smart_store/src/presentation/screens/sales/widgets/upi_payment_dialog.dart';
 import 'package:smart_store/src/presentation/screens/sales/widgets/invoice_receipt_dialog.dart';
 
 enum DateFilter { all, today, singleDate, lastMonth, custom }
@@ -50,6 +49,7 @@ class _SalesScreenState extends State<SalesScreen> {
 
   final TextEditingController _customerNameCtrl = TextEditingController();
   final TextEditingController _customerPhoneCtrl = TextEditingController();
+  final TextEditingController _customerAddressCtrl = TextEditingController();
   final TextEditingController _discountCtrl = TextEditingController(text: '0');
   late String _digitalBillId;
 
@@ -66,7 +66,12 @@ class _SalesScreenState extends State<SalesScreen> {
   double _igstPercent = 0.0;
   bool _isInterState = false; // Choose IGST vs (CGST+SGST)
 
-  DateFilter _selectedDateFilter = DateFilter.all;
+  // Persisted across tab/route navigation so selected filter does not reset to All.
+  static DateFilter _savedDateFilter = DateFilter.all;
+  static DateTime? _savedSingleDate;
+  static DateTimeRange? _savedCustomDateRange;
+
+  late DateFilter _selectedDateFilter;
   DateTime? _selectedSingleDate;
   DateTimeRange? _customDateRange;
 
@@ -77,6 +82,9 @@ class _SalesScreenState extends State<SalesScreen> {
   @override
   void initState() {
     super.initState();
+    _selectedDateFilter = _savedDateFilter;
+    _selectedSingleDate = _savedSingleDate;
+    _customDateRange = _savedCustomDateRange;
     _digitalBillId = _generateDigitalId();
     _loadTaxSettings();
     _loadData();
@@ -101,20 +109,18 @@ class _SalesScreenState extends State<SalesScreen> {
         if (cachedInv != null) {
           _inventoryItems = cachedInv;
         }
-        if (cachedSales != null && cachedSales.isNotEmpty) {
+        if (cachedSales != null) {
           final Map<String, dynamic> merged = {};
           for (var s in cachedSales) {
-            final id = (s['id'] ?? s['invoiceNumber'] ?? s['invoice_number'])?.toString();
+            final id = (s['id'] ?? s['invoiceNumber'] ?? s['invoice_number'])
+                ?.toString();
             if (id != null && id.isNotEmpty) merged[id] = s;
-          }
-          for (var s in _salesHistory) {
-            final id = (s['id'] ?? s['invoiceNumber'] ?? s['invoice_number'])?.toString();
-            if (id != null && id.isNotEmpty && !merged.containsKey(id)) {
-              merged[id] = s;
-            }
           }
           _salesHistory = merged.values.toList();
           _sortSalesHistory();
+        }
+        if (cachedInv != null || cachedSales != null) {
+          _isLoading = false;
         }
       });
     }
@@ -135,8 +141,14 @@ class _SalesScreenState extends State<SalesScreen> {
   }
 
   String _generateDigitalId() {
-    final now = DateTime.now();
-    return 'DIG-${now.year}${now.month}${now.day}-${now.millisecondsSinceEpoch % 10000}';
+    final cachedSales = DataRepository().getCachedSales(
+          BranchService().currentBranch,
+        ) ??
+        const [];
+    return SalesInvoiceHelper.nextInvoiceNumberFromSales([
+      ..._salesHistory,
+      ...cachedSales,
+    ]);
   }
 
   @override
@@ -147,6 +159,7 @@ class _SalesScreenState extends State<SalesScreen> {
     _cartSearchFocus.dispose();
     _customerNameCtrl.dispose();
     _customerPhoneCtrl.dispose();
+    _customerAddressCtrl.dispose();
     _discountCtrl.dispose();
     _salesSearchController.dispose();
     _customItemNameCtrl.dispose();
@@ -161,7 +174,10 @@ class _SalesScreenState extends State<SalesScreen> {
         5,
         (index) => {
           'id': 'dummy_$index',
-          'invoiceNumber': 'DIG-12345678-$index',
+          'invoiceNumber': SalesInvoiceHelper.formatInvoiceNumber(
+            DateTime.now(),
+            index + 1,
+          ),
           'customerName': 'Loading Customer Name',
           'customerPhone': '1234567890',
           'items': [{}, {}],
@@ -260,8 +276,8 @@ class _SalesScreenState extends State<SalesScreen> {
     final cachedSales = DataRepository().getCachedSales(currentBranch);
     final cachedCats = DataRepository().getCachedCategories();
 
-    if (cachedInv != null && cachedInv.isNotEmpty) {
-      _inventoryItems = cachedInv;
+    if (cachedInv != null || cachedSales != null) {
+      _inventoryItems = cachedInv ?? [];
       _salesHistory = List<dynamic>.from(cachedSales ?? []);
       _sortSalesHistory();
       _categories = cachedCats ?? [];
@@ -276,18 +292,19 @@ class _SalesScreenState extends State<SalesScreen> {
       _cgstPercent = prefs.getDouble('cgst_percent') ?? 0.0;
       _igstPercent = prefs.getDouble('igst_percent') ?? 0.0;
 
-      final results = await Future.wait([
+      final results = await Future.wait<dynamic>([
         DataRepository().getInventory(branch: currentBranch),
         DataRepository()
             .getSales(branch: currentBranch)
             .catchError((_) => <dynamic>[]),
         DataRepository().getCategories().catchError((_) => <dynamic>[]),
+        _apiService.getNextSalesInvoiceNumber().catchError((_) => ''),
       ]);
 
       if (!mounted) return;
       setState(() {
-        _inventoryItems = results[0];
-        final List<dynamic> remoteSales = results[1];
+        _inventoryItems = results[0] as List<dynamic>;
+        final List<dynamic> remoteSales = results[1] as List<dynamic>;
         final Map<String, dynamic> merged = {};
         for (var s in remoteSales) {
           if (s['id'] != null) merged[s['id'].toString()] = s;
@@ -299,7 +316,11 @@ class _SalesScreenState extends State<SalesScreen> {
         }
         _salesHistory = merged.values.toList();
         _sortSalesHistory();
-        _categories = results[2];
+        _categories = results[2] as List<dynamic>;
+        final nextInv = (results[3] as String).trim();
+        if (!_isCompletingSale) {
+          _digitalBillId = nextInv.isNotEmpty ? nextInv : _generateDigitalId();
+        }
         _isLoading = false;
       });
     } catch (e) {
@@ -319,48 +340,57 @@ class _SalesScreenState extends State<SalesScreen> {
     }
 
     if (!mounted) return;
-    showDialog(
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    bool isDialogOpen = true;
+    showDialog<void>(
       context: context,
+      useRootNavigator: true,
       barrierDismissible: false,
-      builder: (context) => const Center(child: CircularProgressIndicator()),
-    );
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    ).whenComplete(() => isDialogOpen = false);
 
     try {
       final timestamp = DateTime.now().millisecondsSinceEpoch;
+      final storeDetails = StoreProfileService().toMap();
       if (format == 'csv') {
-        final csvContent = ExportService.salesToCsv(salesToExport);
+        final csvContent = ExportService.salesToCsv(
+          salesToExport,
+          storeDetails: storeDetails,
+        );
         downloadCSV(content: csvContent, filename: 'sales_$timestamp.csv');
       } else {
-        final bytes = await ExportService.salesToXlsx(salesToExport);
-        final tempPath = (await getApplicationDocumentsDirectory()).path;
-        final file = dart_io.File('$tempPath/sales_$timestamp.xlsx');
-        await file.writeAsBytes(bytes);
-        await SharePlus.instance.share(
-          ShareParams(
-            files: [
-              XFile(
-                file.path,
-                mimeType:
-                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-              ),
-            ],
-            subject: 'Smart Store Sales Export',
-          ),
+        final bytes = await ExportService.salesToXlsx(
+          salesToExport,
+          storeDetails: storeDetails,
+        );
+        downloadBinaryFile(
+          bytes: bytes,
+          filename: 'sales_$timestamp.xlsx',
+          mimeType:
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         );
       }
-      if (mounted) Navigator.pop(context);
+
+      if (isDialogOpen && navigator.canPop()) {
+        navigator.pop();
+      }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           SnackBar(
-            content: Text('Exported ${salesToExport.length} sales'),
+            content: Text(
+              'Downloaded ${salesToExport.length} ${salesToExport.length == 1 ? 'sale' : 'sales'} (${format.toUpperCase()})',
+            ),
             backgroundColor: const Color(0xFF16A34A),
           ),
         );
       }
     } catch (e) {
-      if (mounted) Navigator.pop(context);
+      if (isDialogOpen && navigator.canPop()) {
+        navigator.pop();
+      }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           SnackBar(
             content: Text('Export failed: $e'),
             backgroundColor: AppTheme.error,
@@ -372,7 +402,10 @@ class _SalesScreenState extends State<SalesScreen> {
 
   void _addToCart(Map<String, dynamic> item) {
     final bool isVariantSelected = item['isVariantSelected'] == true;
-    if (!isVariantSelected && (item['hasVariants'] == true || (item['variants'] != null && (item['variants'] as List).isNotEmpty))) {
+    if (!isVariantSelected &&
+        (item['hasVariants'] == true ||
+            (item['variants'] != null &&
+                (item['variants'] as List).isNotEmpty))) {
       _showVariantPickerModal(context, item);
       return;
     }
@@ -380,17 +413,34 @@ class _SalesScreenState extends State<SalesScreen> {
     _addSingleItemToCart(item);
   }
 
-  void _showVariantPickerModal(BuildContext context, Map<String, dynamic> item) {
+  void _showVariantPickerModal(
+    BuildContext context,
+    Map<String, dynamic> item,
+  ) {
     final rawVars = (item['variants'] as List?) ?? [];
-    final variants = rawVars.map((v) => ItemVariant.fromJson(Map<String, dynamic>.from(v as Map))).toList();
+    final variants = rawVars
+        .map((v) => ItemVariant.fromJson(Map<String, dynamic>.from(v as Map)))
+        .toList();
 
     if (variants.isEmpty) {
       _addSingleItemToCart(item);
       return;
     }
 
-    ItemVariant selectedVar = variants.first;
-    VariantSize? selectedSize = selectedVar.sizes.isNotEmpty ? selectedVar.sizes.first : null;
+    int selectedVarIndex = 0;
+    ItemVariant selectedVar = variants[selectedVarIndex];
+
+    // Multi-select sizes list for current variant
+    final List<VariantSize> selectedSizes = [];
+    if (selectedVar.sizes.isNotEmpty) {
+      final inStock = selectedVar.sizes.firstWhere(
+        (s) => s.stock > 0,
+        orElse: () => selectedVar.sizes.first,
+      );
+      if (inStock.stock > 0) {
+        selectedSizes.add(inStock);
+      }
+    }
 
     showModalBottomSheet(
       context: context,
@@ -401,8 +451,42 @@ class _SalesScreenState extends State<SalesScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
+            final double totalPrice = selectedSizes.fold(0.0, (sum, sz) {
+              final price = sz.retailPrice > 0
+                  ? sz.retailPrice
+                  : (double.tryParse(
+                          (item['retailPrice'] ?? item['price'] ?? 0)
+                              .toString(),
+                        ) ??
+                        0.0);
+              return sum + price;
+            });
+
+            String buttonText;
+            if (selectedSizes.isEmpty) {
+              buttonText = 'SELECT AT LEAST ONE SIZE';
+            } else if (selectedSizes.length == 1) {
+              final sz = selectedSizes.first;
+              final price = sz.retailPrice > 0
+                  ? sz.retailPrice
+                  : (double.tryParse(
+                          (item['retailPrice'] ?? item['price'] ?? 0)
+                              .toString(),
+                        ) ??
+                        0.0);
+              buttonText = 'ADD SIZE ${sz.size} (₹${price.toStringAsFixed(0)})';
+            } else {
+              buttonText =
+                  'ADD ${selectedSizes.length} SIZES (₹${totalPrice.toStringAsFixed(0)})';
+            }
+
             return Padding(
-              padding: EdgeInsets.fromLTRB(24, 24, 24, MediaQuery.of(context).viewInsets.bottom + 24),
+              padding: EdgeInsets.fromLTRB(
+                24,
+                24,
+                24,
+                MediaQuery.of(context).viewInsets.bottom + 24,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -413,7 +497,10 @@ class _SalesScreenState extends State<SalesScreen> {
                       Expanded(
                         child: Text(
                           item['name'] ?? 'Select Option',
-                          style: GoogleFonts.manrope(fontSize: 20, fontWeight: FontWeight.bold),
+                          style: GoogleFonts.manrope(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                       IconButton(
@@ -423,23 +510,47 @@ class _SalesScreenState extends State<SalesScreen> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  
-                  Text('Select Color / Variant:', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13)),
+
+                  Text(
+                    'Select Color / Variant:',
+                    style: GoogleFonts.inter(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
-                    children: variants.map((v) {
-                      final isSel = v.id == selectedVar.id;
+                    children: variants.asMap().entries.map((entry) {
+                      final idx = entry.key;
+                      final v = entry.value;
+                      final isSel = idx == selectedVarIndex;
                       return ChoiceChip(
                         label: Text(v.color),
                         selected: isSel,
                         selectedColor: AppTheme.primary,
-                        labelStyle: TextStyle(color: isSel ? Colors.white : AppTheme.onSurface),
+                        checkmarkColor: Colors.white,
+                        labelStyle: TextStyle(
+                          color: isSel ? Colors.white : AppTheme.onSurface,
+                          fontWeight: isSel
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                        ),
                         onSelected: (sel) {
-                          if (sel) {
+                          if (sel && selectedVarIndex != idx) {
                             setModalState(() {
+                              selectedVarIndex = idx;
                               selectedVar = v;
-                              selectedSize = v.sizes.isNotEmpty ? v.sizes.first : null;
+                              selectedSizes.clear();
+                              if (v.sizes.isNotEmpty) {
+                                final inStock = v.sizes.firstWhere(
+                                  (s) => s.stock > 0,
+                                  orElse: () => v.sizes.first,
+                                );
+                                if (inStock.stock > 0) {
+                                  selectedSizes.add(inStock);
+                                }
+                              }
                             });
                           }
                         },
@@ -448,38 +559,87 @@ class _SalesScreenState extends State<SalesScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  Text('Select Size & Stock:', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13)),
+                  Text(
+                    'Select Size & Stock:',
+                    style: GoogleFonts.inter(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   if (selectedVar.sizes.isEmpty)
-                    Text('No sizes configured for this variant.', style: GoogleFonts.inter(fontSize: 12, color: AppTheme.onSurfaceVariant))
+                    Text(
+                      'No sizes configured for this variant.',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: AppTheme.onSurfaceVariant,
+                      ),
+                    )
                   else
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
                       children: selectedVar.sizes.map((sz) {
-                        final isSel = selectedSize?.id == sz.id;
+                        final isSel = selectedSizes.any(
+                          (s) =>
+                              s.size.trim().toLowerCase() ==
+                              sz.size.trim().toLowerCase(),
+                        );
                         final isOut = sz.stock <= 0;
                         return ChoiceChip(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
                           label: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(sz.size, style: TextStyle(fontWeight: FontWeight.bold, color: isSel ? Colors.white : AppTheme.onSurface)),
+                              Text(
+                                sz.size,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: isSel
+                                      ? Colors.white
+                                      : AppTheme.onSurface,
+                                ),
+                              ),
                               Text(
                                 '₹${sz.retailPrice > 0 ? sz.retailPrice.toStringAsFixed(0) : item['retailPrice']} (${sz.stock} left)',
-                                style: TextStyle(fontSize: 10, color: isSel ? Colors.white70 : (isOut ? AppTheme.error : AppTheme.onSurfaceVariant)),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: isSel
+                                      ? Colors.white70
+                                      : (isOut
+                                            ? AppTheme.error
+                                            : AppTheme.onSurfaceVariant),
+                                ),
                               ),
                             ],
                           ),
                           selected: isSel,
                           selectedColor: AppTheme.primary,
-                          onSelected: isOut ? null : (sel) {
-                            if (sel) {
-                              setModalState(() {
-                                selectedSize = sz;
-                              });
-                            }
-                          },
+                          checkmarkColor: Colors.white,
+                          onSelected: isOut
+                              ? null
+                              : (sel) {
+                                  setModalState(() {
+                                    if (sel) {
+                                      if (!selectedSizes.any(
+                                        (s) =>
+                                            s.size.trim().toLowerCase() ==
+                                            sz.size.trim().toLowerCase(),
+                                      )) {
+                                        selectedSizes.add(sz);
+                                      }
+                                    } else {
+                                      selectedSizes.removeWhere(
+                                        (s) =>
+                                            s.size.trim().toLowerCase() ==
+                                            sz.size.trim().toLowerCase(),
+                                      );
+                                    }
+                                  });
+                                },
                         );
                       }).toList(),
                     ),
@@ -489,30 +649,44 @@ class _SalesScreenState extends State<SalesScreen> {
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       icon: const Icon(Icons.add_shopping_cart),
-                      label: Text(
-                        selectedSize != null
-                            ? 'ADD SIZE ${selectedSize!.size} (₹${selectedSize!.retailPrice > 0 ? selectedSize!.retailPrice.toStringAsFixed(0) : item['retailPrice']})'
-                            : 'SELECT SIZE',
-                      ),
-                      onPressed: selectedSize == null || selectedSize!.stock <= 0
+                      label: Text(buttonText),
+                      onPressed: selectedSizes.isEmpty
                           ? null
                           : () {
-                              final variantItemId = '${item['id']}_${selectedVar.color}_${selectedSize!.size}';
-                              final variantItemMap = <String, dynamic>{
-                                ...Map<String, dynamic>.from(item as Map),
-                                'id': variantItemId,
-                                'name': '${item['name']} (${selectedVar.color} - ${selectedSize!.size})',
-                                'color': selectedVar.color,
-                                'size': selectedSize!.size,
-                                'price': selectedSize!.costPrice > 0 ? selectedSize!.costPrice : item['price'],
-                                'costPrice': selectedSize!.costPrice > 0 ? selectedSize!.costPrice : (double.tryParse((item['costPrice'] ?? item['cost_price'] ?? item['price'] ?? 0).toString()) ?? 0.0),
-                                'retailPrice': selectedSize!.retailPrice > 0 ? selectedSize!.retailPrice : item['retailPrice'],
-                                'stock': selectedSize!.stock,
-                                'barcode': selectedSize!.barcode,
-                                'isVariantSelected': true,
-                              };
                               Navigator.pop(ctx);
-                              _addSingleItemToCart(variantItemMap);
+                              for (final sz in selectedSizes) {
+                                final variantItemId =
+                                    '${item['id']}_${selectedVar.color}_${sz.size}';
+                                final variantItemMap = <String, dynamic>{
+                                  ...Map<String, dynamic>.from(item as Map),
+                                  'id': variantItemId,
+                                  'itemSizeId': sz.id,
+                                  'name':
+                                      '${item['name']} (${selectedVar.color} - ${sz.size})',
+                                  'color': selectedVar.color,
+                                  'size': sz.size,
+                                  'price': sz.costPrice > 0
+                                      ? sz.costPrice
+                                      : item['price'],
+                                  'costPrice': sz.costPrice > 0
+                                      ? sz.costPrice
+                                      : (double.tryParse(
+                                              (item['costPrice'] ??
+                                                      item['cost_price'] ??
+                                                      item['price'] ??
+                                                      0)
+                                                  .toString(),
+                                            ) ??
+                                            0.0),
+                                  'retailPrice': sz.retailPrice > 0
+                                      ? sz.retailPrice
+                                      : item['retailPrice'],
+                                  'stock': sz.stock,
+                                  'barcode': sz.barcode,
+                                  'isVariantSelected': true,
+                                };
+                                _addSingleItemToCart(variantItemMap);
+                              }
                               setState(() {
                                 _cartSearchController.clear();
                                 _showCartSuggestions = false;
@@ -522,7 +696,9 @@ class _SalesScreenState extends State<SalesScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         backgroundColor: AppTheme.primary,
                         foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
                       ),
                     ),
                   ),
@@ -548,16 +724,25 @@ class _SalesScreenState extends State<SalesScreen> {
           final sizes = (vMap['sizes'] as List?) ?? [];
           for (var szMap in sizes) {
             final barcode = (szMap['barcode'] ?? '').toString();
-            if (barcode.isNotEmpty && barcode.toLowerCase() == query.toLowerCase()) {
+            if (barcode.isNotEmpty &&
+                barcode.toLowerCase() == query.toLowerCase()) {
               final variantItemId = '${item['id']}_${color}_${szMap['size']}';
               final variantItemMap = <String, dynamic>{
                 ...Map<String, dynamic>.from(item as Map),
                 'id': variantItemId,
+                'itemSizeId': szMap['id']?.toString(),
                 'name': '${item['name']} ($color - ${szMap['size']})',
                 'color': color,
                 'size': szMap['size']?.toString() ?? '',
-                'price': double.tryParse(szMap['cost_price']?.toString() ?? '0') ?? item['price'],
-                'retailPrice': double.tryParse(szMap['retail_price']?.toString() ?? '0') ?? item['retailPrice'],
+                'price':
+                    double.tryParse((szMap['cost_price'] ?? szMap['costPrice'] ?? '0').toString()) ??
+                    item['price'],
+                'costPrice':
+                    double.tryParse((szMap['cost_price'] ?? szMap['costPrice'] ?? '0').toString()) ??
+                    item['price'],
+                'retailPrice':
+                    double.tryParse(szMap['retail_price']?.toString() ?? '0') ??
+                    item['retailPrice'],
                 'stock': int.tryParse(szMap['stock']?.toString() ?? '0') ?? 0,
                 'barcode': barcode,
                 'isVariantSelected': true,
@@ -572,7 +757,8 @@ class _SalesScreenState extends State<SalesScreen> {
       }
       // 2. Direct item barcode match
       final itemBarcode = (item['barcode'] ?? '').toString();
-      if (itemBarcode.isNotEmpty && itemBarcode.toLowerCase() == query.toLowerCase()) {
+      if (itemBarcode.isNotEmpty &&
+          itemBarcode.toLowerCase() == query.toLowerCase()) {
         _addToCart(item);
         _cartSearchController.clear();
         setState(() => _showCartSuggestions = false);
@@ -596,7 +782,9 @@ class _SalesScreenState extends State<SalesScreen> {
         }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Not enough stock available for selected option!')),
+          const SnackBar(
+            content: Text('Not enough stock available for selected option!'),
+          ),
         );
       }
     });
@@ -639,13 +827,18 @@ class _SalesScreenState extends State<SalesScreen> {
     final double payableAmount = _total;
     if (payableAmount < 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Invalid payable amount'), backgroundColor: AppTheme.error),
+        const SnackBar(
+          content: Text('Invalid payable amount'),
+          backgroundColor: AppTheme.error,
+        ),
       );
       return;
     }
 
     // STEP 1: Dynamic UPI Payment Screen if UPI payment is selected
-    UpiPaymentTransaction? verifiedUpiTxn;
+    // UpiPaymentTransaction? verifiedUpiTxn;
+    // NOTE: UPI QR Scanner dialog temporarily disabled as requested
+    /*
     if (_selectedPaymentMethod == 'UPI') {
       final merchantConfig = await UpiPaymentService().getMerchantPaymentConfig();
       if (!mounted) return;
@@ -668,30 +861,52 @@ class _SalesScreenState extends State<SalesScreen> {
       }
       verifiedUpiTxn = result;
     }
+    */
 
     setState(() => _isCompletingSale = true);
     try {
       final invoice = {
         'invoiceNumber': _digitalBillId,
-        'date': DateTime.now().toIso8601String(),
+        'date': DateTime.now().toUtc().toIso8601String(),
         'customerName': _customerNameCtrl.text.isEmpty
             ? 'Walk-in Customer'
             : _customerNameCtrl.text,
         'customerPhone': _customerPhoneCtrl.text,
+        'customerAddress': _customerAddressCtrl.text.trim(),
         'items': _cart.values.map((entry) {
           final item = entry['item'];
-          final double cost = double.tryParse(
-                  (item['costPrice'] ?? item['cost_price'] ?? item['price'] ?? '0')
-                      .toString()) ??
+          final double cost =
+              double.tryParse(
+                (item['costPrice'] ??
+                        item['cost_price'] ??
+                        item['price'] ??
+                        '0')
+                    .toString(),
+              ) ??
               0;
           final double ret =
-              double.tryParse((item['retailPrice'] ?? item['retail_price'] ?? '0').toString()) ?? 0;
+              double.tryParse(
+                (item['retailPrice'] ?? item['retail_price'] ?? '0').toString(),
+              ) ??
+              0;
           final double effectivePrice = ret > 0
               ? ret
               : (cost > 0 ? cost * 2.0 : 0);
 
+          String? itemSizeId = (item['itemSizeId'] ?? item['item_size_id'])?.toString();
+          if ((itemSizeId == null || itemSizeId.isEmpty) && item['variants'] is List) {
+            final vars = item['variants'] as List;
+            if (vars.length == 1 && vars.first is Map && vars.first['sizes'] is List) {
+              final szList = vars.first['sizes'] as List;
+              if (szList.length == 1 && szList.first is Map) {
+                itemSizeId = szList.first['id']?.toString();
+              }
+            }
+          }
+
           return {
             'itemId': item['id'].toString(),
+            if (itemSizeId != null && itemSizeId.isNotEmpty) 'itemSizeId': itemSizeId,
             'name': item['name'],
             'color': item['color']?.toString() ?? '',
             'size': item['size']?.toString() ?? '',
@@ -716,42 +931,37 @@ class _SalesScreenState extends State<SalesScreen> {
         'grandTotal': _total,
         'paymentMethod': _selectedPaymentMethod,
         'paymentStatus': 'PAID',
-        if (verifiedUpiTxn != null) ...{
-          'transactionRefId': verifiedUpiTxn.transactionRefId,
-          'gateway_txn_id': verifiedUpiTxn.gatewayTxnId ?? verifiedUpiTxn.transactionRefId,
-          'payment_details': 'UPI UTR: ${verifiedUpiTxn.gatewayTxnId ?? verifiedUpiTxn.transactionRefId}',
-        },
       };
 
       dynamic createdSale;
       try {
         createdSale = await _apiService
-            .createInvoiceSale(
-              invoice,
-              branch: BranchService().currentBranch,
-            )
+            .createInvoiceSale(invoice, branch: BranchService().currentBranch)
             .timeout(
-              const Duration(seconds: 4),
+              const Duration(seconds: 15),
               onTimeout: () {
-                debugPrint('[SalesScreen] createInvoiceSale timed out, falling back to local invoice');
+                debugPrint(
+                  '[SalesScreen] createInvoiceSale timed out, falling back to local invoice',
+                );
                 return invoice;
               },
             );
       } catch (err) {
-        debugPrint('[SalesScreen] createInvoiceSale error, falling back to local invoice: $err');
+        debugPrint(
+          '[SalesScreen] createInvoiceSale error, falling back to local invoice: $err',
+        );
         createdSale = invoice;
       }
 
       if (!mounted) return;
 
-      final saleData =
-          createdSale is Map<String, dynamic> ? Map<String, dynamic>.from(createdSale) : invoice;
-
-      if (verifiedUpiTxn != null) {
-        saleData['transactionRefId'] = verifiedUpiTxn.transactionRefId;
-        saleData['gateway_txn_id'] = verifiedUpiTxn.gatewayTxnId;
-        saleData['paymentStatus'] = 'PAID';
-        saleData['paymentMethod'] = 'UPI';
+      final saleData = createdSale is Map<String, dynamic>
+          ? Map<String, dynamic>.from(createdSale)
+          : Map<String, dynamic>.from(invoice);
+      final trimmedAddress = _customerAddressCtrl.text.trim();
+      if (trimmedAddress.isNotEmpty &&
+          (saleData['customerAddress'] ?? '').toString().trim().isEmpty) {
+        saleData['customerAddress'] = trimmedAddress;
       }
 
       setState(() {
@@ -761,6 +971,7 @@ class _SalesScreenState extends State<SalesScreen> {
         _cart.clear();
         _customerNameCtrl.clear();
         _customerPhoneCtrl.clear();
+        _customerAddressCtrl.clear();
         _discountCtrl.text = '0';
         _selectedPaymentMethod = 'Cash';
         _digitalBillId = _generateDigitalId();
@@ -787,11 +998,17 @@ class _SalesScreenState extends State<SalesScreen> {
   void _showFinalInvoiceDialog(Map<String, dynamic> sale) async {
     final prefs = await SharedPreferences.getInstance();
     final storeDetails = {
-      'store_name': prefs.getString('store_name') ?? 'Smart Store',
-      'store_address': prefs.getString('store_address') ?? 'Main Road, Sample City',
-      'store_phone': prefs.getString('store_phone') ?? '+91 9876543210',
-      'store_gstin': prefs.getString('store_gstin') ?? '27AAAAA0000A1Z5',
-      'receipt_tagline': prefs.getString('receipt_tagline') ?? 'Thank you for shopping with us!',
+      ...StoreProfileService().toMap(),
+      'store_name':
+          prefs.getString('store_name') ?? StoreProfileService().displayName,
+      'owner_name':
+          prefs.getString('owner_name') ?? StoreProfileService().ownerName,
+      'store_address': prefs.getString('store_address') ?? '',
+      'store_phone': prefs.getString('store_phone') ?? '',
+      'store_gstin': prefs.getString('store_gstin') ?? '',
+      'receipt_tagline':
+          prefs.getString('receipt_tagline') ??
+          'Thank you for shopping with us!',
     };
 
     if (!mounted) return;
@@ -808,6 +1025,79 @@ class _SalesScreenState extends State<SalesScreen> {
     );
   }
 
+  bool get _hasActiveSalesFilters {
+    return _salesSearchController.text.trim().isNotEmpty ||
+        _selectedDateFilter != DateFilter.all;
+  }
+
+  void _persistSalesDateFilter() {
+    _savedDateFilter = _selectedDateFilter;
+    _savedSingleDate = _selectedSingleDate;
+    _savedCustomDateRange = _customDateRange;
+  }
+
+  void _resetSalesFilters() {
+    _salesSearchController.clear();
+    setState(() {
+      _isSearchingSales = false;
+      _selectedDateFilter = DateFilter.all;
+      _selectedSingleDate = null;
+      _customDateRange = null;
+      _currentPage = 1;
+      _persistSalesDateFilter();
+    });
+  }
+
+  Future<void> _selectSalesDateFilter(DateFilter filter) async {
+    if (filter == DateFilter.singleDate) {
+      final DateTime? picked = await showDatePicker(
+        context: context,
+        initialDate: _selectedSingleDate ?? DateTime.now(),
+        firstDate: DateTime(2020),
+        lastDate: DateTime(2030),
+      );
+      if (picked != null && mounted) {
+        setState(() {
+          _selectedDateFilter = DateFilter.singleDate;
+          _selectedSingleDate = picked;
+          _currentPage = 1;
+          _persistSalesDateFilter();
+        });
+      }
+      return;
+    }
+
+    if (filter == DateFilter.custom) {
+      final DateTimeRange? picked = await showDialog<DateTimeRange>(
+        context: context,
+        builder: (context) => CustomRangePicker(
+          initialStart:
+              _customDateRange?.start ??
+              DateTime.now().subtract(const Duration(days: 30)),
+          initialEnd: _customDateRange?.end ?? DateTime.now(),
+          allowSingleDate: false,
+        ),
+      );
+      if (picked != null && mounted) {
+        setState(() {
+          _selectedDateFilter = DateFilter.custom;
+          _customDateRange = picked;
+          _currentPage = 1;
+          _persistSalesDateFilter();
+        });
+      }
+      return;
+    }
+
+    setState(() {
+      _selectedDateFilter = filter;
+      if (filter != DateFilter.singleDate) _selectedSingleDate = null;
+      if (filter != DateFilter.custom) _customDateRange = null;
+      _currentPage = 1;
+      _persistSalesDateFilter();
+    });
+  }
+
   Widget _buildSalesHistory() {
     final filtered = _filteredSalesHistory;
     final int totalItems = filtered.length;
@@ -821,387 +1111,578 @@ class _SalesScreenState extends State<SalesScreen> {
     final pagedSales = filtered.skip(startIndex).take(_pageSize).toList();
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!_isSearchingSales) ...[
-          _buildDateFilters(),
-          const SizedBox(height: 8),
+        _buildSalesSectionHeader(totalItems),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: _isSearchingSales
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: _buildExpandableSalesSearch(),
+                )
+              : const SizedBox.shrink(),
+        ),
+        const SizedBox(height: 12),
+        _buildJellyDateToggleBar(),
+        const SizedBox(height: 14),
+        if (filtered.isEmpty)
+          _buildSalesEmptyState()
+        else ...[
+          _buildSalesRecordsCard(pagedSales),
+          const SizedBox(height: 14),
+          _buildSalesPaginationBar(
+            currentPage: safePage,
+            totalPages: totalPages,
+          ),
         ],
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            if (!_isSearchingSales)
-              Text(
-                'SALES HISTORY',
-                style: GoogleFonts.inter(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.outline,
-                  letterSpacing: 1.5,
-                ),
-              )
-            else
-              Expanded(
-                child: TextField(
-                  controller: _salesSearchController,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    hintText: 'Search invoice, customer...',
-                    hintStyle: TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.outline.withValues(alpha: 0.5),
-                    ),
-                    prefixIcon: const Icon(Icons.search, size: 16),
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.close, size: 16),
+      ],
+    );
+  }
+
+  Widget _buildSalesSectionHeader(int totalItems) {
+    return Row(
+      children: [
+        const Icon(
+          Icons.format_list_bulleted_rounded,
+          size: 20,
+          color: AppTheme.primary,
+        ),
+        const SizedBox(width: 8),
+        Text(
+          'Sales History',
+          style: GoogleFonts.outfit(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: AppTheme.primary,
+          ),
+        ),
+        const Spacer(),
+        InkWell(
+          onTap: () {
+            setState(() {
+              _isSearchingSales = !_isSearchingSales;
+              if (!_isSearchingSales &&
+                  _salesSearchController.text.isNotEmpty) {
+                _salesSearchController.clear();
+                _currentPage = 1;
+              }
+            });
+          },
+          borderRadius: BorderRadius.circular(18),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: _isSearchingSales ? AppTheme.primary : Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: _isSearchingSales
+                    ? AppTheme.primary
+                    : AppTheme.outlineVariant,
+              ),
+            ),
+            child: Icon(
+              _isSearchingSales ? Icons.close_rounded : Icons.search_rounded,
+              size: 18,
+              color: _isSearchingSales ? Colors.white : AppTheme.primary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        InkWell(
+          onTap: _loadData,
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: AppTheme.outlineVariant),
+            ),
+            child: const Icon(
+              Icons.refresh_rounded,
+              size: 18,
+              color: AppTheme.primary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppTheme.outlineVariant),
+          ),
+          child: Text(
+            '$totalItems ${totalItems == 1 ? 'invoice' : 'invoices'}',
+            style: GoogleFonts.inter(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildExpandableSalesSearch() {
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _salesSearchController,
+            autofocus: true,
+            onChanged: (_) => setState(() => _currentPage = 1),
+            decoration: InputDecoration(
+              hintText: 'Search invoice no, customer, or phone...',
+              hintStyle: GoogleFonts.inter(
+                fontSize: 12.5,
+                color: AppTheme.onSurfaceVariant,
+              ),
+              prefixIcon: const Icon(Icons.search_rounded, size: 19),
+              suffixIcon: _salesSearchController.text.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 17),
+                      tooltip: 'Clear Search',
                       onPressed: () {
-                        setState(() {
-                          _salesSearchController.clear();
-                          _isSearchingSales = false;
-                          _currentPage = 1;
-                        });
+                        _salesSearchController.clear();
+                        setState(() => _currentPage = 1);
                       },
-                    ),
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                    border: InputBorder.none,
-                  ),
-                  onChanged: (_) => setState(() => _currentPage = 1),
+                    )
+                  : null,
+              filled: true,
+              fillColor: Colors.white,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: AppTheme.outlineVariant),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: AppTheme.outlineVariant),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(
+                  color: AppTheme.primary,
+                  width: 1.4,
                 ),
               ),
-            Row(
-              children: [
-                if (!_isSearchingSales)
-                  IconButton(
-                    icon: const Icon(
-                      Icons.search,
-                      size: 18,
-                      color: AppTheme.outline,
-                    ),
-                    onPressed: () => setState(() => _isSearchingSales = true),
-                  ),
-                TextButton(
-                  onPressed: _loadData,
-                  child: Text(
-                    'Refresh',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      color: AppTheme.primary,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
+            ),
+          ),
+        ),
+        if (_salesSearchController.text.trim().isNotEmpty) ...[
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () {
+              _salesSearchController.clear();
+              setState(() => _currentPage = 1);
+            },
+            style: TextButton.styleFrom(
+              foregroundColor: AppTheme.secondary,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            ),
+            child: Text(
+              'Clear',
+              style: GoogleFonts.inter(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildJellyDateToggleBar() {
+    final singleLabel =
+        _selectedDateFilter == DateFilter.singleDate &&
+            _selectedSingleDate != null
+        ? DateFormat('dd MMM yyyy').format(_selectedSingleDate!)
+        : 'Select Date';
+
+    final customLabel =
+        _selectedDateFilter == DateFilter.custom && _customDateRange != null
+        ? (_customDateRange!.start.year == _customDateRange!.end.year &&
+                  _customDateRange!.start.month ==
+                      _customDateRange!.end.month &&
+                  _customDateRange!.start.day == _customDateRange!.end.day
+              ? DateFormat('dd/MM').format(_customDateRange!.start)
+              : '${DateFormat('dd/MM').format(_customDateRange!.start)} - ${DateFormat('dd/MM').format(_customDateRange!.end)}')
+        : 'Custom Range';
+
+    final options = <(DateFilter, String, IconData?)>[
+      (DateFilter.all, 'All', null),
+      (DateFilter.today, 'Today', null),
+      (DateFilter.lastMonth, 'Last 30 Days', null),
+      (DateFilter.singleDate, singleLabel, Icons.event_rounded),
+      (DateFilter.custom, customLabel, Icons.date_range_rounded),
+    ];
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: AppTheme.outlineVariant),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.02),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
-        if (!_isSearchingSales) const SizedBox(height: 16),
-        if (filtered.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(48),
-            decoration: BoxDecoration(
-              color: AppTheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final opt in options)
+              _JellyTogglePill(
+                label: opt.$2,
+                icon: opt.$3,
+                selected: _selectedDateFilter == opt.$1,
+                onTap: () => _selectSalesDateFilter(opt.$1),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSalesEmptyState() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 42),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.outlineVariant),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.receipt_long_outlined,
+            size: 52,
+            color: AppTheme.outline,
+          ),
+          const SizedBox(height: 14),
+          Text(
+            _hasActiveSalesFilters
+                ? 'No matching invoices found'
+                : 'No sales recorded yet',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.outfit(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.onSurfaceVariant,
             ),
-            child: Column(
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _hasActiveSalesFilters
+                ? 'Try adjusting your search or date range filter.'
+                : 'Completed sales invoices will appear here.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: AppTheme.onSurfaceVariant,
+            ),
+          ),
+          if (_hasActiveSalesFilters) ...[
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: _resetSalesFilters,
+              icon: const Icon(Icons.filter_alt_off_outlined, size: 16),
+              label: const Text('Reset Filters'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSalesRecordsCard(List<dynamic> pagedSales) {
+    final headerStyle = GoogleFonts.inter(
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      color: AppTheme.primary,
+    );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.outlineVariant),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: const BoxDecoration(
+              color: AppTheme.surfaceContainerLow,
+              border: Border(
+                bottom: BorderSide(color: AppTheme.outlineVariant),
+              ),
+            ),
+            child: Row(
               children: [
-                Icon(
-                  Icons.search_off,
-                  size: 48,
-                  color: AppTheme.outline.withValues(alpha: 0.3),
+                Expanded(
+                  flex: 3,
+                  child: Text('Date', style: headerStyle),
                 ),
-                const SizedBox(height: 16),
-                Center(
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 3,
+                  child: Text('Invoice No', style: headerStyle),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 4,
+                  child: Text('Customer', style: headerStyle),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 2,
                   child: Text(
-                    _salesSearchController.text.isEmpty
-                        ? 'No sales found yet.'
-                        : 'No invoices match your search.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: AppTheme.outline),
+                    'Amount',
+                    textAlign: TextAlign.right,
+                    style: headerStyle,
                   ),
                 ),
               ],
             ),
-          )
-        else ...[
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: pagedSales.length,
-            itemBuilder: (context, index) {
-              final sale = pagedSales[index];
-
-              String invNum = (sale['invoiceNumber'] ?? '').toString();
-              if (invNum.isEmpty ||
-                  (invNum.length >= 36 && invNum.contains('-'))) {
-                final idStr = (sale['id'] ?? '').toString();
-                final shortHash = idStr.contains('-')
-                    ? idStr.split('-').first
-                    : idStr;
-                invNum = shortHash.isNotEmpty
-                    ? 'INV-${shortHash.toUpperCase()}'
-                    : 'INV-00000000';
-              }
-              final customer =
-                  (sale['customerName'] != null &&
-                      sale['customerName'].toString().trim().isNotEmpty)
-                  ? sale['customerName'].toString()
-                  : 'Walk-in Customer';
-              final int itemQty = sale['items'] is List
-                  ? (sale['items'] as List).length
-                  : 1;
-
-              return InkWell(
-                onTap: () => _showInvoiceDetailsDialog(context, sale),
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: AppTheme.outline.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: _getPaymentIconColor(
-                            sale['paymentMethod'],
-                          ).withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          _getPaymentIcon(sale['paymentMethod']),
-                          size: 20,
-                          color: _getPaymentIconColor(sale['paymentMethod']),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              invNum,
-                              style: GoogleFonts.jetBrainsMono(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: AppTheme.primary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '$customer • $itemQty ${itemQty == 1 ? 'item' : 'items'}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: AppTheme.outline,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            '₹${_formatAmount(sale['grandTotal'] ?? sale['grand_total'] ?? sale['final_amount'] ?? sale['totalAmount'] ?? 0)}',
-                            style: GoogleFonts.jetBrainsMono(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                              color: AppTheme.primary,
-                            ),
-                          ),
-                          Text(
-                            _formatDate(sale['createdAt'] ?? sale['date']),
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: AppTheme.outline,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
           ),
-          if (totalItems > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 24),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: AppTheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: AppTheme.outline.withValues(alpha: 0.1),
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          for (int i = 0; i < pagedSales.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: AppTheme.outlineVariant),
+            _buildSalesRecordRow(
+              Map<String, dynamic>.from(pagedSales[i] as Map),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSalesRecordRow(Map<String, dynamic> sale) {
+    String invNum = (sale['invoiceNumber'] ?? '').toString();
+    if (invNum.isEmpty || (invNum.length >= 36 && invNum.contains('-'))) {
+      final idStr = (sale['id'] ?? '').toString();
+      final shortHash = idStr.contains('-') ? idStr.split('-').first : idStr;
+      invNum = shortHash.isNotEmpty
+          ? 'INV-${shortHash.toUpperCase()}'
+          : 'INV-00000000';
+    }
+
+    final customer =
+        (sale['customerName'] != null &&
+            sale['customerName'].toString().trim().isNotEmpty)
+        ? sale['customerName'].toString()
+        : 'Walk-in Customer';
+    final int itemQty = sale['items'] is List
+        ? (sale['items'] as List).length
+        : 1;
+    final String method =
+        (sale['paymentMethod'] ?? 'Cash').toString().trim().isEmpty
+        ? 'Cash'
+        : sale['paymentMethod'].toString();
+    final Color methodColor = _getPaymentIconColor(method);
+
+    final rawDate = (sale['createdAt'] ?? sale['date'] ?? '').toString();
+    DateTime? dt;
+    try {
+      dt = DateTime.parse(rawDate).toLocal();
+    } catch (_) {}
+    final formattedDay = dt != null
+        ? DateFormat('dd MMM, yyyy').format(dt)
+        : rawDate;
+    final formattedTime = dt != null ? DateFormat('hh:mm a').format(dt) : '';
+
+    final amount =
+        sale['grandTotal'] ??
+        sale['grand_total'] ??
+        sale['final_amount'] ??
+        sale['totalAmount'] ??
+        0;
+
+    return InkWell(
+      onTap: () => _showInvoiceDetailsDialog(context, sale),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 58),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              // Date
+              Expanded(
+                flex: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Showing ${startIndex + 1}-${startIndex + pagedSales.length} of $totalItems',
+                      formattedDay,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.inter(
                         fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.outline,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primary,
                       ),
                     ),
+                    if (formattedTime.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        formattedTime,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 10.5,
+                          color: AppTheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              // Invoice No
+              Expanded(
+                flex: 3,
+                child: Text(
+                  invNum,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.categoryBadgeText,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              // Customer & Payment
+              Expanded(
+                flex: 4,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      customer,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
                     Row(
                       children: [
-                        IconButton(
-                          icon: const Icon(Icons.chevron_left, size: 20),
-                          onPressed: safePage > 1
-                              ? () =>
-                                    setState(() => _currentPage = safePage - 1)
-                              : null,
-                          tooltip: 'Previous Page',
+                        Icon(
+                          _getPaymentIcon(method),
+                          size: 13,
+                          color: methodColor,
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primary.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
+                        const SizedBox(width: 4),
+                        Flexible(
                           child: Text(
-                            'Page $safePage / $totalPages',
+                            '$method • $itemQty ${itemQty == 1 ? 'item' : 'items'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.inter(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.primary,
+                              fontSize: 11,
+                              color: AppTheme.onSurfaceVariant,
                             ),
                           ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.chevron_right, size: 20),
-                          onPressed: safePage < totalPages
-                              ? () =>
-                                    setState(() => _currentPage = safePage + 1)
-                              : null,
-                          tooltip: 'Next Page',
                         ),
                       ],
                     ),
                   ],
                 ),
               ),
-            ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildDateFilters() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          _buildFilterChip('All', DateFilter.all),
-          const SizedBox(width: 8),
-          _buildFilterChip('Today', DateFilter.today),
-          const SizedBox(width: 8),
-          _buildFilterChip(
-            _selectedDateFilter == DateFilter.singleDate &&
-                    _selectedSingleDate != null
-                ? DateFormat('dd MMM yyyy').format(_selectedSingleDate!)
-                : 'Select Date 📅',
-            DateFilter.singleDate,
-          ),
-          const SizedBox(width: 8),
-          _buildFilterChip('Last 30 Days', DateFilter.lastMonth),
-          const SizedBox(width: 8),
-          _buildFilterChip(
-            _selectedDateFilter == DateFilter.custom && _customDateRange != null
-                ? '${DateFormat('dd/MM').format(_customDateRange!.start)} - ${DateFormat('dd/MM').format(_customDateRange!.end)}'
-                : 'Custom Range',
-            DateFilter.custom,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilterChip(String label, DateFilter filter) {
-    bool isSelected = _selectedDateFilter == filter;
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: GoogleFonts.inter(
-          fontSize: 11,
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-          color: isSelected ? Colors.white : AppTheme.onSurface,
-        ),
-      ),
-      selected: isSelected,
-      onSelected: (selected) async {
-        if (filter == DateFilter.singleDate) {
-          if (selected) {
-            final DateTime? picked = await showDatePicker(
-              context: context,
-              initialDate: _selectedSingleDate ?? DateTime.now(),
-              firstDate: DateTime(2020),
-              lastDate: DateTime(2030),
-            );
-            if (picked != null) {
-              setState(() {
-                _selectedDateFilter = DateFilter.singleDate;
-                _selectedSingleDate = picked;
-                _currentPage = 1;
-              });
-            }
-          }
-        } else if (filter == DateFilter.custom) {
-          if (selected) {
-            final DateTimeRange? picked = await showDialog<DateTimeRange>(
-              context: context,
-              builder: (context) => CustomRangePicker(
-                initialStart:
-                    _customDateRange?.start ??
-                    DateTime.now().subtract(const Duration(days: 30)),
-                initialEnd: _customDateRange?.end ?? DateTime.now(),
+              const SizedBox(width: 6),
+              // Amount
+              Expanded(
+                flex: 2,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '₹${_formatAmount(amount)}',
+                      textAlign: TextAlign.right,
+                      style: GoogleFonts.outfit(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.primary,
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            );
-            if (picked != null) {
-              setState(() {
-                _selectedDateFilter = DateFilter.custom;
-                _customDateRange = picked;
-                _currentPage = 1;
-              });
-            }
-          }
-        } else {
-          setState(() {
-            _selectedDateFilter = filter;
-            _currentPage = 1;
-          });
-        }
-      },
-      selectedColor: AppTheme.primary,
-      backgroundColor: AppTheme.surfaceContainerLow,
-      showCheckmark: false,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: isSelected ? AppTheme.primary : AppTheme.outlineVariant,
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _buildSalesPaginationBar({
+    required int currentPage,
+    required int totalPages,
+  }) {
+    final canPrev = currentPage > 1;
+    final canNext = currentPage < totalPages;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        _SalesPaginationCircleButton(
+          icon: Icons.chevron_left_rounded,
+          enabled: canPrev,
+          onTap: canPrev
+              ? () => setState(() => _currentPage = currentPage - 1)
+              : null,
+        ),
+        const SizedBox(width: 16),
+        Text(
+          '$currentPage of $totalPages',
+          style: GoogleFonts.inter(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: AppTheme.primary,
+          ),
+        ),
+        const SizedBox(width: 16),
+        _SalesPaginationCircleButton(
+          icon: Icons.chevron_right_rounded,
+          enabled: canNext,
+          onTap: canNext
+              ? () => setState(() => _currentPage = currentPage + 1)
+              : null,
+        ),
+      ],
     );
   }
 
@@ -1222,9 +1703,9 @@ class _SalesScreenState extends State<SalesScreen> {
   }
 
   Color _getPaymentIconColor(dynamic method) {
-    if (method == 'Card') return const Color(0xFF6366F1);
-    if (method == 'UPI') return const Color(0xFF8B5CF6);
-    return const Color(0xFF10B981);
+    if (method == 'Card') return AppTheme.categoryBadgeText;
+    if (method == 'UPI') return AppTheme.salesValueColor;
+    return const Color(0xFF15803D);
   }
 
   void _showInvoiceDetailsDialog(
@@ -1358,6 +1839,36 @@ class _SalesScreenState extends State<SalesScreen> {
                           ],
                         ),
                       ],
+                      if ((sale['customerAddress'] ??
+                              sale['customer_address'] ??
+                              '')
+                          .toString()
+                          .trim()
+                          .isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(top: 1),
+                              child: Icon(
+                                Icons.location_on_outlined,
+                                size: 16,
+                                color: AppTheme.outline,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                (sale['customerAddress'] ??
+                                        sale['customer_address'])
+                                    .toString()
+                                    .trim(),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
 
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 20),
@@ -1400,9 +1911,23 @@ class _SalesScreenState extends State<SalesScreen> {
                             final primeCat = _resolvePrimeCategory(
                               item['category'] ?? '',
                             );
-                            final String rawItemName = (item['name'] ?? item['item_name'] ?? item['description'] ?? '').toString().trim();
-                            final String cleanItemName = (rawItemName.isEmpty || rawItemName.toLowerCase() == 'unknown') ? 'Sale Item' : rawItemName;
-                            final String displayName = (primeCat.isNotEmpty && !cleanItemName.toLowerCase().startsWith(primeCat.toLowerCase()))
+                            final String rawItemName =
+                                (item['name'] ??
+                                        item['item_name'] ??
+                                        item['description'] ??
+                                        '')
+                                    .toString()
+                                    .trim();
+                            final String cleanItemName =
+                                (rawItemName.isEmpty ||
+                                    rawItemName.toLowerCase() == 'unknown')
+                                ? 'Sale Item'
+                                : rawItemName;
+                            final String displayName =
+                                (primeCat.isNotEmpty &&
+                                    !cleanItemName.toLowerCase().startsWith(
+                                      primeCat.toLowerCase(),
+                                    ))
                                 ? '$primeCat - $cleanItemName'
                                 : cleanItemName;
                             final color = item['color']?.toString() ?? '';
@@ -1479,133 +2004,230 @@ class _SalesScreenState extends State<SalesScreen> {
                       ),
 
                       // Calculate accurate Subtotal, Tax, Discount & Grand Total
-                      Builder(builder: (context) {
-                        final double gTotal = double.tryParse((sale['grandTotal'] ?? sale['grand_total'] ?? sale['final_amount'] ?? sale['totalAmount'] ?? 0).toString()) ?? 0.0;
-                        final double discount = double.tryParse((sale['discount'] ?? 0).toString()) ?? 0.0;
-                        final double itemsSum = items.fold<double>(
-                          0.0,
-                          (sum, it) => sum + (double.tryParse((it['totalPrice'] ?? it['amount'] ?? it['subtotal'] ?? 0).toString()) ?? 0.0),
-                        );
-                        final double dbSub = double.tryParse((sale['subTotal'] ?? sale['sub_total'] ?? 0).toString()) ?? 0.0;
-                        final double effectiveSub = itemsSum > 0
-                            ? itemsSum
-                            : (dbSub > 0 && dbSub != gTotal ? dbSub : gTotal);
-                        final double calculatedTax = (gTotal - effectiveSub + discount).clamp(0.0, double.infinity);
-                        final taxDetails = sale['taxDetails'] ?? sale['tax_details'];
+                      Builder(
+                        builder: (context) {
+                          final double gTotal =
+                              double.tryParse(
+                                (sale['grandTotal'] ??
+                                        sale['grand_total'] ??
+                                        sale['final_amount'] ??
+                                        sale['totalAmount'] ??
+                                        0)
+                                    .toString(),
+                              ) ??
+                              0.0;
+                          final double discount =
+                              double.tryParse(
+                                (sale['discount'] ?? 0).toString(),
+                              ) ??
+                              0.0;
+                          final double itemsSum = items.fold<double>(
+                            0.0,
+                            (sum, it) =>
+                                sum +
+                                (double.tryParse(
+                                      (it['totalPrice'] ??
+                                              it['amount'] ??
+                                              it['subtotal'] ??
+                                              0)
+                                          .toString(),
+                                    ) ??
+                                    0.0),
+                          );
+                          final double dbSub =
+                              double.tryParse(
+                                (sale['subTotal'] ?? sale['sub_total'] ?? 0)
+                                    .toString(),
+                              ) ??
+                              0.0;
+                          final double effectiveSub = itemsSum > 0
+                              ? itemsSum
+                              : (dbSub > 0 && dbSub != gTotal ? dbSub : gTotal);
+                          final double calculatedTax =
+                              (gTotal - effectiveSub + discount).clamp(
+                                0.0,
+                                double.infinity,
+                              );
+                          final taxDetails =
+                              sale['taxDetails'] ?? sale['tax_details'];
 
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildSummaryRow(
-                              'Subtotal',
-                              '₹${_formatAmount(effectiveSub)}',
-                            ),
-
-                            // Tax Breakdown (Placed above Discount)
-                            if (taxDetails != null && taxDetails is Map) ...[
-                              if ((double.tryParse(taxDetails['sgst']?.toString() ?? '0') ?? 0) > 0 ||
-                                  (double.tryParse(taxDetails['sgstPercent']?.toString() ?? '0') ?? 0) > 0)
-                                _buildSummaryRow(
-                                  'SGST (${_formatPct(double.tryParse(taxDetails['sgstPercent']?.toString() ?? '') ?? _sgstPercent)}%)',
-                                  '₹${_formatAmount(taxDetails['sgst'])}',
-                                ),
-                              if ((double.tryParse(taxDetails['cgst']?.toString() ?? '0') ?? 0) > 0 ||
-                                  (double.tryParse(taxDetails['cgstPercent']?.toString() ?? '0') ?? 0) > 0)
-                                _buildSummaryRow(
-                                  'CGST (${_formatPct(double.tryParse(taxDetails['cgstPercent']?.toString() ?? '') ?? _cgstPercent)}%)',
-                                  '₹${_formatAmount(taxDetails['cgst'])}',
-                                ),
-                              if ((double.tryParse(taxDetails['igst']?.toString() ?? '0') ?? 0) > 0 ||
-                                  (double.tryParse(taxDetails['igstPercent']?.toString() ?? '0') ?? 0) > 0)
-                                _buildSummaryRow(
-                                  'IGST (${_formatPct(double.tryParse(taxDetails['igstPercent']?.toString() ?? '') ?? _igstPercent)}%)',
-                                  '₹${_formatAmount(taxDetails['igst'])}',
-                                ),
-                              if ((double.tryParse(taxDetails['totalTax']?.toString() ?? '0') ?? 0) > 0 &&
-                                  (double.tryParse(taxDetails['sgst']?.toString() ?? '0') ?? 0) == 0 &&
-                                  (double.tryParse(taxDetails['igst']?.toString() ?? '0') ?? 0) == 0)
-                                _buildSummaryRow(
-                                  'Tax / GST',
-                                  '₹${_formatAmount(taxDetails['totalTax'])}',
-                                ),
-                            ] else ...[
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               _buildSummaryRow(
-                                calculatedTax > 0 && effectiveSub > 0
-                                    ? 'Tax / GST (${((calculatedTax / effectiveSub) * 100).toStringAsFixed(1)}%)'
-                                    : 'Tax',
-                                '₹${_formatAmount(calculatedTax)}',
+                                'Subtotal',
+                                '₹${_formatAmount(effectiveSub)}',
                               ),
-                            ],
 
-                            // Discount Box (Placed below Tax)
-                            if (discount > 0) ...[
-                              const SizedBox(height: 6),
-                              Container(
-                                margin: const EdgeInsets.symmetric(vertical: 4),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF16A34A).withValues(alpha: 0.08),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                      color: const Color(0xFF16A34A).withValues(alpha: 0.25)),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        const Icon(Icons.local_offer_outlined,
-                                            size: 16, color: Color(0xFF16A34A)),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          'Discount Applied',
-                                          style: GoogleFonts.inter(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                            color: const Color(0xFF16A34A),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    Text(
-                                      '-₹${_formatAmount(discount)}',
-                                      style: GoogleFonts.jetBrainsMono(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: const Color(0xFF16A34A),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                            ],
-
-                            const SizedBox(height: 12),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Text(
-                                  'Grand Total',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 18,
+                              // Tax Breakdown (Placed above Discount)
+                              if (taxDetails != null && taxDetails is Map) ...[
+                                if ((double.tryParse(
+                                              taxDetails['sgst']?.toString() ??
+                                                  '0',
+                                            ) ??
+                                            0) >
+                                        0 ||
+                                    (double.tryParse(
+                                              taxDetails['sgstPercent']
+                                                      ?.toString() ??
+                                                  '0',
+                                            ) ??
+                                            0) >
+                                        0)
+                                  _buildSummaryRow(
+                                    'SGST (${_formatPct(double.tryParse(taxDetails['sgstPercent']?.toString() ?? '') ?? _sgstPercent)}%)',
+                                    '₹${_formatAmount(taxDetails['sgst'])}',
                                   ),
-                                ),
-                                Text(
-                                  '₹${_formatAmount(gTotal)}',
-                                  style: GoogleFonts.manrope(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 24,
-                                    color: AppTheme.primary,
+                                if ((double.tryParse(
+                                              taxDetails['cgst']?.toString() ??
+                                                  '0',
+                                            ) ??
+                                            0) >
+                                        0 ||
+                                    (double.tryParse(
+                                              taxDetails['cgstPercent']
+                                                      ?.toString() ??
+                                                  '0',
+                                            ) ??
+                                            0) >
+                                        0)
+                                  _buildSummaryRow(
+                                    'CGST (${_formatPct(double.tryParse(taxDetails['cgstPercent']?.toString() ?? '') ?? _cgstPercent)}%)',
+                                    '₹${_formatAmount(taxDetails['cgst'])}',
                                   ),
+                                if ((double.tryParse(
+                                              taxDetails['igst']?.toString() ??
+                                                  '0',
+                                            ) ??
+                                            0) >
+                                        0 ||
+                                    (double.tryParse(
+                                              taxDetails['igstPercent']
+                                                      ?.toString() ??
+                                                  '0',
+                                            ) ??
+                                            0) >
+                                        0)
+                                  _buildSummaryRow(
+                                    'IGST (${_formatPct(double.tryParse(taxDetails['igstPercent']?.toString() ?? '') ?? _igstPercent)}%)',
+                                    '₹${_formatAmount(taxDetails['igst'])}',
+                                  ),
+                                if ((double.tryParse(
+                                              taxDetails['totalTax']
+                                                      ?.toString() ??
+                                                  '0',
+                                            ) ??
+                                            0) >
+                                        0 &&
+                                    (double.tryParse(
+                                              taxDetails['sgst']?.toString() ??
+                                                  '0',
+                                            ) ??
+                                            0) ==
+                                        0 &&
+                                    (double.tryParse(
+                                              taxDetails['igst']?.toString() ??
+                                                  '0',
+                                            ) ??
+                                            0) ==
+                                        0)
+                                  _buildSummaryRow(
+                                    'Tax / GST',
+                                    '₹${_formatAmount(taxDetails['totalTax'])}',
+                                  ),
+                              ] else ...[
+                                _buildSummaryRow(
+                                  calculatedTax > 0 && effectiveSub > 0
+                                      ? 'Tax / GST (${((calculatedTax / effectiveSub) * 100).toStringAsFixed(1)}%)'
+                                      : 'Tax',
+                                  '₹${_formatAmount(calculatedTax)}',
                                 ),
                               ],
-                            ),
-                          ],
-                        );
-                      }),
+
+                              // Discount Box (Placed below Tax)
+                              if (discount > 0) ...[
+                                const SizedBox(height: 6),
+                                Container(
+                                  margin: const EdgeInsets.symmetric(
+                                    vertical: 4,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(
+                                      0xFF16A34A,
+                                    ).withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: const Color(
+                                        0xFF16A34A,
+                                      ).withValues(alpha: 0.25),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.local_offer_outlined,
+                                            size: 16,
+                                            color: Color(0xFF16A34A),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            'Discount Applied',
+                                            style: GoogleFonts.inter(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.bold,
+                                              color: const Color(0xFF16A34A),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      Text(
+                                        '-₹${_formatAmount(discount)}',
+                                        style: GoogleFonts.jetBrainsMono(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                          color: const Color(0xFF16A34A),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                              ],
+
+                              const SizedBox(height: 12),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text(
+                                    'Grand Total',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 18,
+                                    ),
+                                  ),
+                                  Text(
+                                    '₹${_formatAmount(gTotal)}',
+                                    style: GoogleFonts.manrope(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 24,
+                                      color: AppTheme.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          );
+                        },
+                      ),
                       const SizedBox(height: 16),
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -1643,7 +2265,10 @@ class _SalesScreenState extends State<SalesScreen> {
                               Navigator.pop(context);
                               _showFinalInvoiceDialog(sale);
                             },
-                            icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                            icon: const Icon(
+                              Icons.receipt_long_rounded,
+                              size: 18,
+                            ),
                             label: const Text('VIEW & PRINT INVOICE'),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppTheme.primary,
@@ -1761,25 +2386,33 @@ class _SalesScreenState extends State<SalesScreen> {
 
   Widget _buildCartSearchResults() {
     final query = _cartSearchController.text.trim().toLowerCase();
-    final results = _inventoryItems.where((item) {
-      final name = (item['name'] ?? '').toString().toLowerCase();
-      final color = (item['color'] ?? '').toString().toLowerCase();
-      final size = (item['size'] ?? '').toString().toLowerCase();
-      if (name.contains(query) || color.contains(query) || size.contains(query)) return true;
-
-      // Match size matrix barcodes
-      if (item['variants'] != null && (item['variants'] as List).isNotEmpty) {
-        final rawVars = item['variants'] as List;
-        for (var v in rawVars) {
-          final sizes = (v['sizes'] as List?) ?? [];
-          for (var sz in sizes) {
-            final barcode = (sz['barcode'] ?? '').toString().toLowerCase();
-            if (barcode.isNotEmpty && barcode == query) return true;
+    final results = _inventoryItems
+        .where((item) {
+          final name = (item['name'] ?? '').toString().toLowerCase();
+          final color = (item['color'] ?? '').toString().toLowerCase();
+          final size = (item['size'] ?? '').toString().toLowerCase();
+          if (name.contains(query) ||
+              color.contains(query) ||
+              size.contains(query)) {
+            return true;
           }
-        }
-      }
-      return false;
-    }).take(8).toList();
+
+          // Match size matrix barcodes
+          if (item['variants'] != null &&
+              (item['variants'] as List).isNotEmpty) {
+            final rawVars = item['variants'] as List;
+            for (var v in rawVars) {
+              final sizes = (v['sizes'] as List?) ?? [];
+              for (var sz in sizes) {
+                final barcode = (sz['barcode'] ?? '').toString().toLowerCase();
+                if (barcode.isNotEmpty && barcode == query) return true;
+              }
+            }
+          }
+          return false;
+        })
+        .take(8)
+        .toList();
 
     if (results.isEmpty) return const SizedBox.shrink();
 
@@ -1924,10 +2557,6 @@ class _SalesScreenState extends State<SalesScreen> {
         ),
         actions: [
           IconButton(
-            onPressed: () => context.push('/sales/new'),
-            icon: const Icon(Icons.receipt_long, color: AppTheme.primary),
-          ),
-          IconButton(
             icon: const Icon(Icons.refresh, color: AppTheme.primary),
             onPressed: _loadData,
           ),
@@ -1986,13 +2615,13 @@ class _SalesScreenState extends State<SalesScreen> {
           highlightColor: AppTheme.surfaceContainer,
         ),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
           child: Column(
             children: [
               _buildCartSection(context),
-              const SizedBox(height: 32),
+              const SizedBox(height: 24),
               _buildSalesHistory(),
-              const SizedBox(height: 100),
+              const SizedBox(height: 96),
             ],
           ),
         ),
@@ -2000,543 +2629,658 @@ class _SalesScreenState extends State<SalesScreen> {
     );
   }
 
-  Widget _buildCartSection(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.outline.withValues(alpha: 0.1)),
+  InputDecoration _salesFieldDecoration({
+    required String hintText,
+    required IconData prefixIcon,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      hintText: hintText,
+      counterText: '',
+      hintStyle: GoogleFonts.inter(
+        fontSize: 12.5,
+        color: AppTheme.onSurfaceVariant.withValues(alpha: 0.75),
       ),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Sales Invoice',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: AppTheme.primary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppTheme.tertiaryContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${_cart.length} ITEMS',
-                    style: GoogleFonts.inter(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ],
+      prefixIcon: Icon(
+        prefixIcon,
+        size: 18,
+        color: AppTheme.onSurfaceVariant,
+      ),
+      suffixIcon: suffixIcon,
+      filled: true,
+      fillColor: Colors.white,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppTheme.outlineVariant),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppTheme.outlineVariant),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppTheme.primary, width: 1.4),
+      ),
+    );
+  }
+
+  BoxDecoration _salesCardDecoration() {
+    return BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: AppTheme.outlineVariant),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.03),
+          blurRadius: 10,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCartSection(BuildContext context) {
+    final cartEntries = _cart.values.toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Section Header (matches Sales History header)
+        Row(
+          children: [
+            const Icon(
+              Icons.receipt_long_rounded,
+              size: 20,
+              color: AppTheme.primary,
             ),
-          ),
-          const Divider(height: 1),
-          // --- ITEM SEARCH FOR CART ---
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 24.0,
-              vertical: 16.0,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'CUSTOMER DETAILS',
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.outline,
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primary.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            'ID: $_digitalBillId',
-                            style: GoogleFonts.jetBrainsMono(
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.primary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.secondary.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            DateFormat('dd MMM yyyy').format(DateTime.now()),
-                            style: GoogleFonts.inter(
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.secondary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _customerNameCtrl,
-                        decoration: InputDecoration(
-                          hintText: 'Customer Name',
-                          hintStyle: TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.outline.withValues(alpha: 0.5),
-                          ),
-                          prefixIcon: const Icon(Icons.person, size: 16),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          filled: true,
-                          fillColor: AppTheme.surfaceContainerLow,
-                        ),
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _customerPhoneCtrl,
-                        keyboardType: TextInputType.number,
-                        maxLength: 10,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(10),
-                        ],
-                        decoration: InputDecoration(
-                          hintText: 'Phone (Optional)',
-                          counterText: '',
-                          hintStyle: TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.outline.withValues(alpha: 0.5),
-                          ),
-                          prefixIcon: const Icon(Icons.phone, size: 16),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          filled: true,
-                          fillColor: AppTheme.surfaceContainerLow,
-                        ),
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'ADD ITEM TO CART',
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.outline,
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                    Row(
-                      children: [
-                        ChoiceChip(
-                          label: Text(
-                            'Search',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: !_isManualItemMode
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                              color: !_isManualItemMode
-                                  ? Colors.white
-                                  : AppTheme.onSurface,
-                            ),
-                          ),
-                          selected: !_isManualItemMode,
-                          selectedColor: AppTheme.primary,
-                          backgroundColor: AppTheme.surfaceContainerLow,
-                          showCheckmark: false,
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          onSelected: (val) {
-                            if (val) setState(() => _isManualItemMode = false);
-                          },
-                        ),
-                        const SizedBox(width: 8),
-                        ChoiceChip(
-                          label: Text(
-                            'Manual / Custom Item',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: _isManualItemMode
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                              color: _isManualItemMode
-                                  ? Colors.white
-                                  : AppTheme.onSurface,
-                            ),
-                          ),
-                          selected: _isManualItemMode,
-                          selectedColor: AppTheme.primary,
-                          backgroundColor: AppTheme.surfaceContainerLow,
-                          showCheckmark: false,
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          onSelected: (val) {
-                            if (val) setState(() => _isManualItemMode = true);
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (!_isManualItemMode) ...[
-                  TextField(
-                    controller: _cartSearchController,
-                    focusNode: _cartSearchFocus,
-                    onChanged: (val) =>
-                        setState(() => _showCartSuggestions = val.isNotEmpty),
-                    onSubmitted: (val) => _handleBarcodeSubmitted(val),
-                    onTap: () => setState(
-                      () => _showCartSuggestions =
-                          _cartSearchController.text.isNotEmpty,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'Search product or Scan size barcode...',
-                      hintStyle: TextStyle(
-                        color: AppTheme.outline.withValues(alpha: 0.5),
-                      ),
-                      prefixIcon: const Icon(
-                        Icons.search,
-                        size: 20,
-                        color: AppTheme.outline,
-                      ),
-                      suffixIcon: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_cartSearchController.text.isNotEmpty)
-                            IconButton(
-                              icon: const Icon(Icons.clear, size: 18),
-                              onPressed: () {
-                                setState(() {
-                                  _cartSearchController.clear();
-                                  _showCartSuggestions = false;
-                                });
-                              },
-                            ),
-                          IconButton(
-                            icon: const Icon(Icons.qr_code_scanner, color: AppTheme.primary, size: 22),
-                            tooltip: 'Focus Barcode Scanner',
-                            onPressed: () {
-                              _cartSearchFocus.requestFocus();
-                              if (_cartSearchController.text.isNotEmpty) {
-                                _handleBarcodeSubmitted(_cartSearchController.text);
-                              }
-                            },
-                          ),
-                        ],
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: AppTheme.outlineVariant),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: AppTheme.outlineVariant),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(
-                          color: AppTheme.primary,
-                          width: 2,
-                        ),
-                      ),
-                      filled: true,
-                      fillColor: AppTheme.surfaceContainerLow,
-                    ),
-                    style: GoogleFonts.inter(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  if (_showCartSuggestions &&
-                      _cartSearchController.text.isNotEmpty)
-                    _buildCartSearchResults(),
-                ] else ...[
-                  _buildManualItemForm(),
-                ],
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          if (_cart.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48.0),
-              child: Center(child: Text('Your cart is empty')),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.all(24.0),
-              child: Column(
-                children: _cart.values.map((entry) {
-                  return _buildCartItem(entry);
-                }).toList(),
+            const SizedBox(width: 8),
+            Text(
+              'New Sale',
+              style: GoogleFonts.outfit(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.primary,
               ),
             ),
-          Container(
-            padding: const EdgeInsets.all(24.0),
-            color: AppTheme.surfaceContainerLow,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildTotalRow(
-                  'Subtotal',
-                  '₹${_subtotal.toStringAsFixed(2)}',
-                  false,
+            const Spacer(),
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
                 ),
-                const SizedBox(height: 12),
-                if (!_isInterState) ...[
-                  _buildTotalRow(
-                    'SGST (${_formatPct(_sgstPercent)}%)',
-                    '₹${_sgst.toStringAsFixed(2)}',
-                    false,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppTheme.outlineVariant),
+                ),
+                child: Text(
+                  _digitalBillId,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.categoryBadgeText,
                   ),
-                  const SizedBox(height: 8),
-                  _buildTotalRow(
-                    'CGST (${_formatPct(_cgstPercent)}%)',
-                    '₹${_cgst.toStringAsFixed(2)}',
-                    false,
-                  ),
-                ] else
-                  _buildTotalRow(
-                    'IGST (${_formatPct(_igstPercent)}%)',
-                    '₹${_igst.toStringAsFixed(2)}',
-                    false,
-                  ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppTheme.outlineVariant),
+              ),
+              child: Text(
+                DateFormat('dd MMM').format(DateTime.now()),
+                style: GoogleFonts.inter(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // Card 1: Customer Details, Add Item & Cart Items
+        Container(
+          decoration: _salesCardDecoration(),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Discount',
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _customerNameCtrl,
+                      decoration: _salesFieldDecoration(
+                        hintText: 'Customer name',
+                        prefixIcon: Icons.person_outline_rounded,
+                      ),
                       style: GoogleFonts.inter(
-                        fontSize: 12,
-                        color: AppTheme.onSurfaceVariant,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppTheme.primary,
                       ),
                     ),
-                    SizedBox(
-                      width: 100,
-                      child: TextField(
-                        controller: _discountCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _customerPhoneCtrl,
+                      keyboardType: TextInputType.number,
+                      maxLength: 10,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(10),
+                      ],
+                      decoration: _salesFieldDecoration(
+                        hintText: 'Phone number',
+                        prefixIcon: Icons.phone_outlined,
+                      ),
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppTheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              // Customer Address input below name & phone
+              TextField(
+                controller: _customerAddressCtrl,
+                minLines: 1,
+                maxLines: 2,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: _salesFieldDecoration(
+                  hintText: 'Customer address (optional)',
+                  prefixIcon: Icons.location_on_outlined,
+                ),
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: AppTheme.primary,
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Divider(height: 1, color: AppTheme.outlineVariant),
+              ),
+              Row(
+                children: [
+                  Text(
+                    'Add Item',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: AppTheme.outlineVariant),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _JellyTogglePill(
+                          label: 'Search / Scan',
+                          selected: !_isManualItemMode,
+                          onTap: () {
+                            if (_isManualItemMode) {
+                              setState(() => _isManualItemMode = false);
+                            }
+                          },
                         ),
-                        onChanged: (_) => setState(() {}),
-                        textAlign: TextAlign.right,
-                        decoration: InputDecoration(
-                          prefixText: '₹ ',
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
-                            borderSide: BorderSide(
-                              color: AppTheme.outlineVariant,
-                            ),
-                          ),
-                          isDense: true,
-                          fillColor: AppTheme.surfaceContainerLowest,
-                          filled: true,
+                        _JellyTogglePill(
+                          label: 'Manual Item',
+                          selected: _isManualItemMode,
+                          onTap: () {
+                            if (!_isManualItemMode) {
+                              setState(() => _isManualItemMode = true);
+                            }
+                          },
                         ),
-                        style: GoogleFonts.jetBrainsMono(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.primary,
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (!_isManualItemMode) ...[
+                TextField(
+                  controller: _cartSearchController,
+                  focusNode: _cartSearchFocus,
+                  onChanged: (val) =>
+                      setState(() => _showCartSuggestions = val.isNotEmpty),
+                  onSubmitted: (val) => _handleBarcodeSubmitted(val),
+                  onTap: () => setState(
+                    () => _showCartSuggestions =
+                        _cartSearchController.text.isNotEmpty,
+                  ),
+                  decoration: _salesFieldDecoration(
+                    hintText: 'Search product or scan size barcode...',
+                    prefixIcon: Icons.search_rounded,
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_cartSearchController.text.isNotEmpty)
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 17),
+                            tooltip: 'Clear Search',
+                            onPressed: () {
+                              setState(() {
+                                _cartSearchController.clear();
+                                _showCartSuggestions = false;
+                              });
+                            },
+                          ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.qr_code_scanner_rounded,
+                            color: AppTheme.primary,
+                            size: 20,
+                          ),
+                          tooltip: 'Focus Barcode Scanner',
+                          onPressed: () {
+                            _cartSearchFocus.requestFocus();
+                            if (_cartSearchController.text.isNotEmpty) {
+                              _handleBarcodeSubmitted(
+                                _cartSearchController.text,
+                              );
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: AppTheme.primary,
+                  ),
+                ),
+                if (_showCartSuggestions &&
+                    _cartSearchController.text.isNotEmpty)
+                  _buildCartSearchResults(),
+              ] else ...[
+                _buildManualItemForm(),
+              ],
+                  ],
+                ),
+              ),
+              // Cart Items section (merged into Card 1)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                decoration: const BoxDecoration(
+                  color: AppTheme.surfaceContainerLow,
+                  border: Border(
+                    top: BorderSide(color: AppTheme.outlineVariant),
+                    bottom: BorderSide(color: AppTheme.outlineVariant),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Text(
+                      'Cart Items',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primary,
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: AppTheme.outlineVariant),
+                      ),
+                      child: Text(
+                        '${_cart.length} ${_cart.length == 1 ? 'item' : 'items'}',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.onSurfaceVariant,
                         ),
                       ),
                     ),
                   ],
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12.0),
-                  child: Divider(),
+              ),
+              if (cartEntries.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 28,
+                  ),
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.shopping_cart_outlined,
+                        size: 36,
+                        color: AppTheme.outline,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'No items in cart yet',
+                        style: GoogleFonts.outfit(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Search a product, scan a barcode, or add a manual item above.',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          color: AppTheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Column(
+                  children: [
+                    for (int i = 0; i < cartEntries.length; i++) ...[
+                      if (i > 0)
+                        const Divider(
+                          height: 1,
+                          color: AppTheme.outlineVariant,
+                        ),
+                      _buildCartItem(cartEntries[i]),
+                    ],
+                  ],
                 ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Card 2: Checkout Summary, Payment & Complete Sale
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: _salesCardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildTotalRow(
+                'Subtotal',
+                '₹${_subtotal.toStringAsFixed(2)}',
+                false,
+              ),
+              const SizedBox(height: 8),
+              if (!_isInterState)
                 _buildTotalRow(
-                  'Total Amount',
+                  'SGST (${_formatPct(_sgstPercent)}%) + CGST (${_formatPct(_cgstPercent)}%)',
+                  '₹${(_sgst + _cgst).toStringAsFixed(2)}',
+                  false,
+                )
+              else
+                _buildTotalRow(
+                  'IGST (${_formatPct(_igstPercent)}%)',
+                  '₹${_igst.toStringAsFixed(2)}',
+                  false,
+                ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Discount',
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      color: AppTheme.onSurfaceVariant,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 104,
+                    child: TextField(
+                      controller: _discountCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      onChanged: (_) => setState(() {}),
+                      textAlign: TextAlign.right,
+                      decoration: InputDecoration(
+                        prefixText: '₹ ',
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(
+                            color: AppTheme.outlineVariant,
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(
+                            color: AppTheme.outlineVariant,
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(
+                            color: AppTheme.primary,
+                            width: 1.4,
+                          ),
+                        ),
+                        fillColor: Colors.white,
+                        filled: true,
+                      ),
+                      style: GoogleFonts.outfit(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // Highlighted Total Payable strip
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppTheme.outlineVariant),
+                ),
+                child: _buildTotalRow(
+                  'Total Payable',
                   '₹${_total.toStringAsFixed(2)}',
                   true,
                 ),
-                const SizedBox(height: 24),
-                Text(
-                  'PAYMENT METHOD',
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.0,
+              ),
+              const SizedBox(height: 14),
+              // Payment header + GST jelly toggle
+              Row(
+                children: [
+                  Text(
+                    'Payment Method',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.onSurfaceVariant,
+                    ),
                   ),
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: AppTheme.outlineVariant),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _JellyTogglePill(
+                          label: 'Local GST',
+                          selected: !_isInterState,
+                          onTap: () {
+                            if (_isInterState) {
+                              setState(() => _isInterState = false);
+                            }
+                          },
+                        ),
+                        _JellyTogglePill(
+                          label: 'IGST',
+                          selected: _isInterState,
+                          onTap: () {
+                            if (!_isInterState) {
+                              setState(() => _isInterState = true);
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              // Payment jelly toggle track
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: AppTheme.outlineVariant),
                 ),
-                const SizedBox(height: 12),
-                Row(
+                child: Row(
                   children: [
                     Expanded(
                       child: _buildPaymentMethod(
                         'Cash',
-                        Icons.payments,
+                        Icons.payments_outlined,
                         _selectedPaymentMethod == 'Cash',
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Expanded(
                       child: _buildPaymentMethod(
                         'Card',
-                        Icons.credit_card,
+                        Icons.credit_card_rounded,
                         _selectedPaymentMethod == 'Card',
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Expanded(
                       child: _buildPaymentMethod(
                         'UPI',
-                        Icons.qr_code_2,
+                        Icons.qr_code_2_rounded,
                         _selectedPaymentMethod == 'UPI',
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 24),
-                ElevatedButton(
-                  onPressed:
-                      (_cart.isEmpty || _isCompletingSale) ? null : _completeSale,
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    backgroundColor: AppTheme.primary,
-                    foregroundColor: AppTheme.onPrimary,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton(
+                onPressed: (_cart.isEmpty || _isCompletingSale)
+                    ? null
+                    : _completeSale,
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  backgroundColor: AppTheme.primary,
+                  foregroundColor: AppTheme.onPrimary,
+                  disabledBackgroundColor: AppTheme.outlineVariant,
+                  disabledForegroundColor: AppTheme.onSurfaceVariant,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  child: _isCompletingSale
-                      ? const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.2,
-                                color: Colors.white,
+                ),
+                child: _isCompletingSale
+                    ? Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const SizedBox(
+                            width: 17,
+                            height: 17,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            'Processing...',
+                            style: GoogleFonts.outfit(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ],
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            'Complete Sale',
+                            style: GoogleFonts.outfit(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              '₹${_formatAmount(_total)}',
+                              style: GoogleFonts.outfit(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
                               ),
                             ),
-                            SizedBox(width: 10),
-                            Text(
-                              'PROCESSING...',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 14),
-                            ),
-                          ],
-                        )
-                      : Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (_selectedPaymentMethod == 'UPI') ...[
-                              const Icon(Icons.qr_code_2_rounded, size: 20),
-                              const SizedBox(width: 8),
-                            ],
-                            Text(
-                              _selectedPaymentMethod == 'UPI'
-                                  ? 'PROCEED TO PAYMENT (₹${_formatAmount(_total)})'
-                                  : 'COMPLETE SALE (₹${_formatAmount(_total)})',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 14),
-                            ),
-                          ],
-                        ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      'Local GST',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: !_isInterState
-                            ? AppTheme.primary
-                            : AppTheme.outline,
+                          ),
+                        ],
                       ),
-                    ),
-                    Switch(
-                      value: _isInterState,
-                      onChanged: (v) => setState(() => _isInterState = v),
-                      activeThumbColor: AppTheme.primary,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    Text(
-                      'Interstate (IGST)',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: _isInterState
-                            ? AppTheme.primary
-                            : AppTheme.outline,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -2557,102 +3301,116 @@ class _SalesScreenState extends State<SalesScreen> {
 
     final List<String> leftDetails = [
       if (primeCat.isNotEmpty) primeCat,
-      if (size.isNotEmpty) 'Size: $size',
-      if (color.isNotEmpty) 'Color: $color',
+      if (size.isNotEmpty) 'Size $size',
+      if (color.isNotEmpty) color,
+      '₹${calculatedRetail.toStringAsFixed(0)} each',
     ];
     final detailsText = leftDetails.join(' • ');
+    final lineTotal = calculatedRetail * ((qty as num?)?.toInt() ?? 1);
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 20.0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       child: Row(
         children: [
           Container(
-            width: 48,
-            height: 48,
+            width: 38,
+            height: 38,
             decoration: BoxDecoration(
               color: AppTheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppTheme.outlineVariant),
             ),
-            child: const Icon(Icons.checkroom, color: AppTheme.outline),
+            child: const Icon(
+              Icons.checkroom_outlined,
+              size: 18,
+              color: AppTheme.categoryBadgeText,
+            ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 10),
           Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item['name'] ?? 'Unknown',
-                        style: GoogleFonts.manrope(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                      ),
-                      if (detailsText.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          detailsText,
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            color: AppTheme.outline,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 16),
                 Text(
-                  '₹${calculatedRetail.toStringAsFixed(0)}',
+                  item['name'] ?? 'Unknown',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
                     color: AppTheme.primary,
                   ),
                 ),
+                const SizedBox(height: 2),
+                Text(
+                  detailsText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    color: AppTheme.onSurfaceVariant,
+                  ),
+                ),
               ],
             ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 8),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
             decoration: BoxDecoration(
-              color: AppTheme.surfaceContainer,
+              color: AppTheme.surfaceContainerLow,
               borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppTheme.outlineVariant),
             ),
             child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  icon: const Icon(Icons.remove, size: 16),
+                  icon: const Icon(Icons.remove_rounded, size: 15),
                   onPressed: () => _removeFromCart(item['id'].toString()),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
+                    minWidth: 28,
+                    minHeight: 28,
                   ),
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  qty.toString(),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    qty.toString(),
+                    style: GoogleFonts.inter(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      color: AppTheme.primary,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 4),
                 IconButton(
-                  icon: const Icon(Icons.add, size: 16),
+                  icon: const Icon(Icons.add_rounded, size: 15),
                   onPressed: () => _addSingleItemToCart(item),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
+                    minWidth: 28,
+                    minHeight: 28,
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 56,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                '₹${lineTotal.toStringAsFixed(0)}',
+                style: GoogleFonts.outfit(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14.5,
+                  color: AppTheme.primary,
+                ),
+              ),
             ),
           ),
         ],
@@ -2667,17 +3425,17 @@ class _SalesScreenState extends State<SalesScreen> {
         Text(
           label,
           style: GoogleFonts.inter(
-            fontSize: isTotal ? 14 : 12,
-            fontWeight: isTotal ? FontWeight.bold : FontWeight.normal,
+            fontSize: isTotal ? 13 : 12.5,
+            fontWeight: isTotal ? FontWeight.w700 : FontWeight.w500,
             color: isTotal ? AppTheme.primary : AppTheme.onSurfaceVariant,
           ),
         ),
         Text(
           value,
-          style: GoogleFonts.manrope(
-            fontSize: isTotal ? 24 : 14,
-            fontWeight: isTotal ? FontWeight.w900 : FontWeight.normal,
-            color: isTotal ? AppTheme.primary : AppTheme.onSurfaceVariant,
+          style: GoogleFonts.outfit(
+            fontSize: isTotal ? 19 : 13.5,
+            fontWeight: isTotal ? FontWeight.w800 : FontWeight.w700,
+            color: AppTheme.primary,
           ),
         ),
       ],
@@ -2685,39 +3443,12 @@ class _SalesScreenState extends State<SalesScreen> {
   }
 
   Widget _buildPaymentMethod(String text, IconData icon, bool selected) {
-    return InkWell(
+    return _JellyTogglePill(
+      label: text,
+      icon: icon,
+      selected: selected,
+      expand: true,
       onTap: () => setState(() => _selectedPaymentMethod = text),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: selected
-              ? AppTheme.primaryContainer.withValues(alpha: 0.1)
-              : AppTheme.surfaceContainerLowest,
-          border: Border.all(
-            color: selected ? AppTheme.primary : AppTheme.outlineVariant,
-            width: 2,
-          ),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          children: [
-            Icon(
-              icon,
-              color: selected ? AppTheme.primary : AppTheme.onSurface,
-              size: 20,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              text,
-              style: GoogleFonts.inter(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: selected ? AppTheme.primary : AppTheme.onSurface,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -3071,6 +3802,125 @@ class _SalesScreenState extends State<SalesScreen> {
         content: Text('$name added to cart!'),
         backgroundColor: const Color(0xFF16A34A),
         duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+}
+
+class _SalesPaginationCircleButton extends StatelessWidget {
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback? onTap;
+
+  const _SalesPaginationCircleButton({
+    required this.icon,
+    required this.enabled,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(22),
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          shape: BoxShape.circle,
+          border: Border.all(color: AppTheme.outlineVariant),
+        ),
+        child: Icon(
+          icon,
+          size: 20,
+          color: enabled ? AppTheme.primary : AppTheme.outline,
+        ),
+      ),
+    );
+  }
+}
+
+class _JellyTogglePill extends StatefulWidget {
+  final String label;
+  final IconData? icon;
+  final bool selected;
+  final bool expand;
+  final VoidCallback onTap;
+
+  const _JellyTogglePill({
+    required this.label,
+    this.icon,
+    required this.selected,
+    this.expand = false,
+    required this.onTap,
+  });
+
+  @override
+  State<_JellyTogglePill> createState() => _JellyTogglePillState();
+}
+
+class _JellyTogglePillState extends State<_JellyTogglePill> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool selected = widget.selected;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) {
+        setState(() => _pressed = false);
+        widget.onTap();
+      },
+      onTapCancel: () => setState(() => _pressed = false),
+      child: AnimatedScale(
+        scale: _pressed ? 0.92 : (selected ? 1.02 : 1.0),
+        duration: Duration(milliseconds: _pressed ? 90 : 260),
+        curve: _pressed ? Curves.easeOut : Curves.easeOutBack,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          constraints: const BoxConstraints(minHeight: 34),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: AppTheme.primary.withValues(alpha: 0.22),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (widget.icon != null) ...[
+                Icon(
+                  widget.icon,
+                  size: 14,
+                  color: selected ? Colors.white : AppTheme.categoryBadgeText,
+                ),
+                const SizedBox(width: 5),
+              ],
+              Text(
+                widget.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? Colors.white : AppTheme.primary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

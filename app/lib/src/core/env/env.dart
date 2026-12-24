@@ -32,7 +32,6 @@ class Env {
 
   // -------------------------------------------------------------------------
   // 🛠️ 1. DEVELOPMENT / STAGING SUPABASE PROJECT
-  // (Paste your new second Supabase project URL and anon key here)
   // -------------------------------------------------------------------------
   static const String _devSupabaseUrl =
       'https://blqolrbpuqjiihfqjriy.supabase.co';

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:smart_store/src/core/utils/invoice_pdf_helper.dart';
+import 'package:smart_store/src/core/utils/sales_invoice_helper.dart';
 import 'package:smart_store/src/presentation/themes/app_theme.dart';
 
 class InvoiceReceiptDialog extends StatefulWidget {
@@ -31,29 +32,21 @@ class _InvoiceReceiptDialogState extends State<InvoiceReceiptDialog> {
     final sale = widget.saleData;
     final store = widget.storeDetails;
 
-    final storeName = store?['store_name'] ?? store?['storeName'] ?? 'Smart Store';
-    final storeAddress = store?['store_address'] ?? store?['address'] ?? 'Main Road, City Center';
-    final storePhone = store?['store_phone'] ?? store?['phone'] ?? '+91 9876543210';
-    final storeGstin = store?['store_gstin'] ?? store?['gstin'] ?? '27AAAAA0000A1Z5';
+    final storeName = (store?['store_name'] ?? store?['storeName'] ?? 'Smart Store').toString();
+    final storeAddress = (store?['store_address'] ?? store?['address'] ?? '').toString();
+    final storePhone = (store?['store_phone'] ?? store?['phone'] ?? '').toString();
+    final storeGstin = (store?['store_gstin'] ?? store?['gstin'] ?? '').toString().trim();
 
     final invoiceNumber = (sale['invoiceNumber'] ?? sale['invoice_number'] ?? 'INV-000').toString();
-    final rawDate = sale['date'] ?? sale['createdAt'];
-    DateTime date = DateTime.now();
-    if (rawDate != null) {
-      date = DateTime.tryParse(rawDate.toString()) ?? DateTime.now();
-    }
+    final date = SalesInvoiceHelper.parseSaleDateLocal(sale);
     final formattedDate = DateFormat('dd MMM yyyy, hh:mm a').format(date);
 
     final customerName = (sale['customerName'] ?? sale['customer_name'] ?? 'Walk-in Customer').toString();
     final customerPhone = (sale['customerPhone'] ?? sale['customer_phone'] ?? '').toString();
+    final customerAddress = (sale['customerAddress'] ?? sale['customer_address'] ?? '').toString().trim();
 
     final paymentMethod = (sale['paymentMethod'] ?? sale['payment_method'] ?? 'UPI').toString();
-    final paymentStatus = (sale['paymentStatus'] ?? sale['payment_status'] ?? 'PAID').toString();
-    final txnRef = (sale['transactionRefId'] ??
-            sale['gateway_txn_id'] ??
-            sale['payment_details'] ??
-            'UPI-VERIFIED')
-        .toString();
+    final stampStatus = SalesInvoiceHelper.resolvePaymentStampStatus(sale);
 
     final items = (sale['items'] as List? ?? []);
     final subTotal = double.tryParse((sale['subTotal'] ?? sale['total_amount'] ?? 0).toString()) ?? 0.0;
@@ -136,69 +129,6 @@ class _InvoiceReceiptDialogState extends State<InvoiceReceiptDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-
-              // Success Header Banner
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFECFDF5), // Emerald light
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFFA7F3D0)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF047857), // Emerald
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.check_rounded, color: Colors.white, size: 20),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Payment Verified Successfully',
-                            style: GoogleFonts.manrope(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                              color: const Color(0xFF065F46),
-                            ),
-                          ),
-                          Text(
-                            'Transaction Ref: $txnRef',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: const Color(0xFF047857),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF047857),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        paymentStatus.toUpperCase(),
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          letterSpacing: 1.0,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
               const SizedBox(height: 20),
 
               // Store and Invoice Metadata
@@ -223,10 +153,16 @@ class _InvoiceReceiptDialogState extends State<InvoiceReceiptDialog> {
                           storeAddress,
                           style: GoogleFonts.inter(fontSize: 11, color: AppTheme.onSurfaceVariant),
                         ),
-                        Text(
-                          'Phone: $storePhone | GSTIN: $storeGstin',
-                          style: GoogleFonts.inter(fontSize: 11, color: AppTheme.outline),
-                        ),
+                        if (storePhone.trim().isNotEmpty)
+                          Text(
+                            'Phone: $storePhone',
+                            style: GoogleFonts.inter(fontSize: 11, color: AppTheme.outline),
+                          ),
+                        if (storeGstin.isNotEmpty)
+                          Text(
+                            'GSTIN: $storeGstin',
+                            style: GoogleFonts.inter(fontSize: 11, color: AppTheme.outline),
+                          ),
                       ],
                     ),
                   ),
@@ -258,35 +194,62 @@ class _InvoiceReceiptDialogState extends State<InvoiceReceiptDialog> {
               const Divider(height: 1),
               const SizedBox(height: 12),
 
-              // Customer Info
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                runSpacing: 4,
+              // Customer Info & Payment Stamp
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.person_outline_rounded, size: 16, color: AppTheme.outline),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Customer: $customerName',
-                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primary),
-                      ),
-                    ],
-                  ),
-                  if (customerPhone.isNotEmpty)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+                  Expanded(
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 4,
                       children: [
-                        const Icon(Icons.phone_outlined, size: 14, color: AppTheme.outline),
-                        const SizedBox(width: 4),
-                        Text(
-                          customerPhone,
-                          style: GoogleFonts.inter(fontSize: 12, color: AppTheme.onSurfaceVariant),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.person_outline_rounded, size: 16, color: AppTheme.outline),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Customer: $customerName',
+                              style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primary),
+                            ),
+                          ],
                         ),
+                        if (customerPhone.isNotEmpty)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.phone_outlined, size: 14, color: AppTheme.outline),
+                              const SizedBox(width: 4),
+                              Text(
+                                customerPhone,
+                                style: GoogleFonts.inter(fontSize: 12, color: AppTheme.onSurfaceVariant),
+                              ),
+                            ],
+                          ),
+                        if (customerAddress.isNotEmpty)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.only(top: 1),
+                                child: Icon(Icons.location_on_outlined, size: 14, color: AppTheme.outline),
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  customerAddress,
+                                  style: GoogleFonts.inter(fontSize: 12, color: AppTheme.onSurfaceVariant),
+                                ),
+                              ),
+                            ],
+                          ),
                       ],
                     ),
+                  ),
+                  const SizedBox(width: 12),
+                  _buildPaymentStamp(stampStatus),
                 ],
               ),
               const SizedBox(height: 16),
@@ -473,7 +436,7 @@ class _InvoiceReceiptDialogState extends State<InvoiceReceiptDialog> {
               ),
               const SizedBox(height: 20),
 
-              // Action Buttons: Print, Download, Share
+              // Action Buttons: Print/Download, Share
               Row(
                 children: [
                   Expanded(
@@ -496,48 +459,17 @@ class _InvoiceReceiptDialogState extends State<InvoiceReceiptDialog> {
                       icon: const Icon(Icons.print_rounded, size: 18),
                       label: const FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Text('PRINT'),
+                        child: Text('PRINT/DOWNLOAD'),
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.primary,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _isGeneratingPdf
-                          ? null
-                          : () async {
-                              setState(() => _isGeneratingPdf = true);
-                              try {
-                                await InvoicePdfHelper.downloadInvoice(
-                                  context,
-                                  sale,
-                                  isThermal: _isThermal,
-                                  storeDetails: store,
-                                );
-                              } finally {
-                                if (mounted) setState(() => _isGeneratingPdf = false);
-                              }
-                            },
-                      icon: const Icon(Icons.download_rounded, size: 18),
-                      label: const FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text('DOWNLOAD'),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.primary,
-                        side: const BorderSide(color: AppTheme.primary),
-                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: _isGeneratingPdf
@@ -563,7 +495,7 @@ class _InvoiceReceiptDialogState extends State<InvoiceReceiptDialog> {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF047857),
                         side: const BorderSide(color: Color(0xFF047857)),
-                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
@@ -595,6 +527,42 @@ class _InvoiceReceiptDialogState extends State<InvoiceReceiptDialog> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPaymentStamp(String stampStatus) {
+    final Color stampColor = switch (stampStatus) {
+      'UNPAID' => const Color(0xFFDC2626),
+      'PENDING' => const Color(0xFFD97706),
+      _ => const Color(0xFF047857),
+    };
+
+    return Transform.rotate(
+      angle: -0.09,
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: stampColor.withValues(alpha: 0.07),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: stampColor.withValues(alpha: 0.8), width: 2.0),
+        ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(color: stampColor.withValues(alpha: 0.55), width: 1.0),
+          ),
+          child: Text(
+            stampStatus,
+            style: GoogleFonts.manrope(
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 2.0,
+              color: stampColor,
+            ),
           ),
         ),
       ),

@@ -1,8 +1,8 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_store/src/core/services/data_repository.dart';
 import 'package:smart_store/src/core/services/branch_service.dart';
+import 'package:smart_store/src/core/utils/low_stock_utils.dart';
 import 'dashboard_event.dart';
 import 'dashboard_state.dart';
 
@@ -11,7 +11,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
 
   DashboardBloc() : super(DashboardInitial()) {
     on<FetchDashboardData>((event, emit) => _onLoadData(emit));
-    on<RefreshSalesData>((event, emit) => _onLoadData(emit));
+    on<RefreshSalesData>((event, emit) => _onLoadData(emit, forceRefresh: true));
     on<ChangeSalesView>(_onChangeView);
     on<SetCustomRange>(_onSetCustomRange);
 
@@ -24,7 +24,9 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
   }
 
   void _onRepositoryChanged() {
-    add(const FetchDashboardData());
+    if (state is! DashboardLoading && state is! DashboardInitial) {
+      add(const FetchDashboardData());
+    }
   }
 
   @override
@@ -34,42 +36,44 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     return super.close();
   }
 
-  Future<void> _onLoadData(Emitter<DashboardState> emit) async {
+  Future<void> _onLoadData(
+    Emitter<DashboardState> emit, {
+    bool forceRefresh = false,
+  }) async {
     try {
       final currentBranch = BranchService().currentBranch;
       final cachedInv = _repository.getCachedInventory(currentBranch);
       final cachedSales = _repository.getCachedSales(currentBranch);
-      final hasCache = (cachedInv != null && cachedInv.isNotEmpty) || (cachedSales != null && cachedSales.isNotEmpty);
+      final hasCache = cachedInv != null || cachedSales != null;
 
       if (!hasCache) {
         emit(DashboardLoading());
       }
 
-      final prefs = await SharedPreferences.getInstance();
-      double threshold = prefs.getDouble('low_stock_threshold') ?? 10.0;
-      bool alertEnabled = prefs.getBool('low_stock_alert_enabled') ?? true;
+      final invFuture = _repository.getInventory(
+        branch: currentBranch,
+        forceRefresh: forceRefresh,
+      );
+      final salesFuture = _repository.getSales(
+        branch: currentBranch,
+        forceRefresh: forceRefresh,
+      );
+      final configFuture = _repository.getEffectiveLowStockConfig();
 
-      final results = await Future.wait([
-        _repository.getInventory(branch: currentBranch),
-        _repository.getSales(branch: currentBranch),
-      ]);
-      final inventory = results[0];
-      final sales = results[1];
+      final inventory = await invFuture;
+      final sales = await salesFuture;
+      final lowStockConfig = await configFuture;
 
-      int count = 0;
+      final double threshold = lowStockConfig.threshold;
+      final bool alertEnabled = lowStockConfig.alertEnabled;
+
+      final int count = alertEnabled
+          ? LowStockUtils.countLowStockEntries(inventory, threshold)
+          : 0;
+
       double totalValue = 0;
       for (var item in inventory) {
-        final itemThreshold =
-            double.tryParse(
-              item['lowStockThreshold']?.toString() ??
-                  item['minStockThreshold']?.toString() ??
-                  '',
-            ) ??
-            threshold;
         final stock = int.tryParse(item['stock']?.toString() ?? '0') ?? 0;
-        if (stock <= itemThreshold) {
-          count++;
-        }
         final price = double.tryParse(item['price']?.toString() ?? '0.0') ?? 0.0;
         totalValue += price * stock;
       }
@@ -515,14 +519,21 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
 
       case SalesPerformanceView.custom:
         if (range != null) {
-          final diffInDays = range.end.difference(range.start).inDays;
-          
-          if (diffInDays <= 62) {
-            // Less than or equal to 2 months -> WEEKLY Breakdown (W1, W2, etc.)
-            final numWeeks = (diffInDays / 7).ceil();
-            for (int i = 1; i <= numWeeks; i++) {
-              data['W$i'] = 0.0;
+          final startDay = DateTime(range.start.year, range.start.month, range.start.day);
+          final endDay = DateTime(range.end.year, range.end.month, range.end.day);
+          final diffInDays = endDay.difference(startDay).inDays + 1;
+          const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+          if (diffInDays <= 7) {
+            // ── Tier 1: Daily breakdown for very short ranges (≤ 7 days) ──
+            for (int i = 0; i < diffInDays; i++) {
+              final d = startDay.add(Duration(days: i));
+              final dayStr = d.day.toString().padLeft(2, '0');
+              final monStr = monthNames[d.month - 1];
+              final label = '$dayStr\n$monStr';
+              data[label] = 0.0;
             }
+
             for (var sale in sales) {
               final dateStr = sale['createdAt'] ?? sale['date'];
               if (dateStr == null) continue;
@@ -530,24 +541,105 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
               final amountStr = sale['grandTotal'] ?? sale['totalAmount'] ?? '0';
               final amount = double.tryParse(amountStr.toString()) ?? 0.0;
 
-              if (date.isAfter(range.start.subtract(const Duration(minutes: 1))) &&
-                  date.isBefore(range.end.add(const Duration(days: 1)))) {
-                final dayOffset = date.difference(range.start).inDays;
-                final weekNum = (dayOffset / 7).floor() + 1;
-                final label = 'W$weekNum';
-                if (data.containsKey(label)) {
+              final saleDay = DateTime(date.year, date.month, date.day);
+              final dayStr = saleDay.day.toString().padLeft(2, '0');
+              final monStr = monthNames[saleDay.month - 1];
+              final label = '$dayStr\n$monStr';
+
+              if (data.containsKey(label)) {
+                data[label] = (data[label] ?? 0) + amount;
+              }
+            }
+          } else if (diffInDays <= 60) {
+            // ── Tier 2: Proper Calendar Week Buckets (8 – 60 days) ──
+            // Aligned to Sunday–Saturday calendar boundaries per month:
+            // e.g. "W1: 01-03\nOct", "W2: 04-10\nOct", "W3: 11-17\nOct", etc.
+            final List<Map<String, dynamic>> buckets = [];
+            DateTime curStart = startDay;
+            int currentMonth = -1;
+            int weekInMonth = 0;
+
+            while (!curStart.isAfter(endDay)) {
+              if (curStart.month != currentMonth) {
+                currentMonth = curStart.month;
+                weekInMonth = 1;
+              } else {
+                weekInMonth++;
+              }
+
+              // Days until Saturday (Sunday=7, Monday=1 ... Saturday=6)
+              int daysUntilSaturday = DateTime.saturday - curStart.weekday;
+              if (daysUntilSaturday < 0) {
+                daysUntilSaturday += 7;
+              }
+
+              DateTime curEnd = curStart.add(Duration(days: daysUntilSaturday));
+
+              // Bound to the end of the month so calendar weeks stay within their month
+              final lastDayOfMonth = DateTime(curStart.year, curStart.month + 1, 0);
+              if (curEnd.isAfter(lastDayOfMonth)) {
+                curEnd = lastDayOfMonth;
+              }
+
+              // Bound to user-selected end date
+              if (curEnd.isAfter(endDay)) {
+                curEnd = endDay;
+              }
+
+              final sDay = curStart.day.toString().padLeft(2, '0');
+              final eDay = curEnd.day.toString().padLeft(2, '0');
+              final mon = monthNames[curStart.month - 1];
+
+              final String line1 = 'W$weekInMonth: $sDay-$eDay';
+              final String line2 = mon;
+              final label = '$line1\n$line2';
+
+              buckets.add({
+                'label': label,
+                'start': DateTime(curStart.year, curStart.month, curStart.day, 0, 0, 0),
+                'end': DateTime(curEnd.year, curEnd.month, curEnd.day, 23, 59, 59, 999),
+              });
+              data[label] = 0.0;
+
+              curStart = DateTime(curEnd.year, curEnd.month, curEnd.day).add(const Duration(days: 1));
+            }
+
+            for (var sale in sales) {
+              final dateStr = sale['createdAt'] ?? sale['date'];
+              if (dateStr == null) continue;
+              final date = DateTime.parse(dateStr.toString()).toLocal();
+              final amountStr = sale['grandTotal'] ?? sale['totalAmount'] ?? '0';
+              final amount = double.tryParse(amountStr.toString()) ?? 0.0;
+
+              for (var bucket in buckets) {
+                final bStart = bucket['start'] as DateTime;
+                final bEnd = bucket['end'] as DateTime;
+                if (!date.isBefore(bStart) && !date.isAfter(bEnd)) {
+                  final label = bucket['label'] as String;
                   data[label] = (data[label] ?? 0) + amount;
+                  break;
                 }
               }
             }
           } else {
-            // More than 2 months -> MONTHLY Breakdown (JAN, FEB, etc.)
-            final months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-            // Initialize months in range
-            DateTime temp = DateTime(range.start.year, range.start.month);
-            while (temp.isBefore(range.end) || (temp.year == range.end.year && temp.month == range.end.month)) {
-              final label = '${months[temp.month - 1]} ${temp.year.toString().substring(2)}';
+            // ── Tier 3: Monthly Breakdown (> 60 days) ──
+            DateTime temp = DateTime(startDay.year, startDay.month);
+            final List<Map<String, dynamic>> monthBuckets = [];
+
+            while (temp.isBefore(endDay) || (temp.year == endDay.year && temp.month == endDay.month)) {
+              final mon = monthNames[temp.month - 1].toUpperCase();
+              final yr = temp.year.toString().substring(2);
+              final label = '$mon\n\'$yr';
               data[label] = 0.0;
+
+              final mStart = DateTime(temp.year, temp.month, 1);
+              final mEnd = DateTime(temp.year, temp.month + 1, 0, 23, 59, 59, 999);
+              monthBuckets.add({
+                'label': label,
+                'start': mStart,
+                'end': mEnd,
+              });
+
               temp = DateTime(temp.year, temp.month + 1);
             }
 
@@ -558,11 +650,13 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
               final amountStr = sale['grandTotal'] ?? sale['totalAmount'] ?? '0';
               final amount = double.tryParse(amountStr.toString()) ?? 0.0;
 
-              if (date.isAfter(range.start.subtract(const Duration(minutes: 1))) &&
-                  date.isBefore(range.end.add(const Duration(days: 1)))) {
-                final label = '${months[date.month - 1]} ${date.year.toString().substring(2)}';
-                if (data.containsKey(label)) {
+              for (var b in monthBuckets) {
+                final bStart = b['start'] as DateTime;
+                final bEnd = b['end'] as DateTime;
+                if (!date.isBefore(bStart) && !date.isAfter(bEnd)) {
+                  final label = b['label'] as String;
                   data[label] = (data[label] ?? 0) + amount;
+                  break;
                 }
               }
             }

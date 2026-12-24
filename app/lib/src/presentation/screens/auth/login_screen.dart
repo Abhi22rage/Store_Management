@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:go_router/go_router.dart';
 import 'package:smart_store/src/presentation/themes/app_theme.dart';
 import 'package:smart_store/src/core/services/auth_service.dart';
+import 'package:smart_store/src/core/services/store_profile_service.dart';
 
 class LoginScreen extends StatefulWidget {
   final AuthService authService;
@@ -41,11 +42,16 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final errorMessage = await widget.authService.login(credential, password);
     if (!mounted) return;
-    setState(() => _isLoading = false);
 
     if (errorMessage == null) {
+      await StoreProfileService().refreshFromRemote(
+        userId: widget.authService.currentUser?.id,
+      );
+      if (!mounted) return;
+      setState(() => _isLoading = false);
       context.go('/dashboard');
     } else {
+      setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Login failed: $errorMessage')),
       );
@@ -90,7 +96,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Access your Popular Collection dashboard',
+                      'Access your retail store dashboard',
                       style: GoogleFonts.nunitoSans(
                         fontSize: 14,
                         color: AppTheme.onSurfaceVariant,

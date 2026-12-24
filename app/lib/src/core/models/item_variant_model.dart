@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
 
 class VariantSize {
   String id;
@@ -77,12 +78,14 @@ class ItemVariant {
   String id;
   String color;
   String imageUrl;
+  XFile? imageFile;
   List<VariantSize> sizes;
 
   ItemVariant({
     required this.id,
     required this.color,
     this.imageUrl = '',
+    this.imageFile,
     List<VariantSize>? sizes,
   }) : sizes = sizes != null ? (List<VariantSize>.from(sizes)..sort((a, b) => compareSizes(a.size, b.size))) : [];
 
@@ -113,12 +116,14 @@ class ItemVariant {
     String? id,
     String? color,
     String? imageUrl,
+    XFile? imageFile,
     List<VariantSize>? sizes,
   }) {
     return ItemVariant(
       id: id ?? this.id,
       color: color ?? this.color,
       imageUrl: imageUrl ?? this.imageUrl,
+      imageFile: imageFile ?? this.imageFile,
       sizes: sizes ?? this.sizes.map((s) => s.copyWith()).toList(),
     );
   }

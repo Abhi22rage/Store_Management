@@ -11,6 +11,7 @@ import 'package:smart_store/src/core/services/api_service.dart';
 import 'package:smart_store/src/core/services/auth_service.dart';
 import 'package:smart_store/src/core/services/data_repository.dart';
 import 'package:smart_store/src/core/services/branch_service.dart';
+import 'package:smart_store/src/core/services/store_profile_service.dart';
 import 'package:smart_store/src/core/services/upi_payment_service.dart';
 import 'package:smart_store/src/presentation/common/branch_selector.dart';
 
@@ -22,13 +23,17 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  // In-memory cache so reopening Settings renders instantly without skeleton flashes.
+  static Map<String, dynamic>? _cachedSettings;
+
   bool _isLoading = true;
 
   // Store Information
   String _storeName = 'Smart Store';
+  String _ownerName = '';
   String _storeAddress = 'Main Road, Sample City';
   String _storePhone = '+91 9876543210';
-  String _storeGSTIN = '27AAAAA0000A1Z5';
+  String _storeGSTIN = '';
   String _receiptTagline = 'Thank you for shopping with us!';
 
   // Account & Payment Settings
@@ -70,138 +75,240 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _loadSettings();
+    final cached = _cachedSettings;
+    if (cached != null) {
+      _applySettingsFromMap(cached);
+      _isLoading = false;
+      unawaited(_syncRemoteSettings());
+    } else {
+      _loadInitialSettings();
+    }
   }
 
-  Future<void> _loadSettings() async {
+  Map<String, dynamic> _currentSettingsMap() {
+    return {
+      'store_name': _storeName,
+      'owner_name': _ownerName,
+      'store_address': _storeAddress,
+      'store_phone': _storePhone,
+      'store_gstin': _storeGSTIN,
+      'receipt_tagline': _receiptTagline,
+      'merchant_upi_id': _merchantUpiId,
+      'upi_display_name': _upiDisplayName,
+      'business_email': _businessEmail,
+      'default_payment_method': _defaultPaymentMethod,
+      'gateway_status': _gatewayStatus,
+      'account_holder_name': _accountHolderName,
+      'bank_name': _bankName,
+      'account_number': _accountNumber,
+      'ifsc_code': _ifscCode,
+      'account_type': _accountType,
+      'settlement_status': _settlementStatus,
+      'low_stock_threshold': _lowStockThreshold,
+      'low_stock_alert_enabled': _lowStockAlertEnabled,
+      'sgst_percent': _sgst,
+      'cgst_percent': _cgst,
+      'igst_percent': _igst,
+      'tax_inclusive': _taxInclusive,
+      'currency_symbol': _currencySymbol,
+      'currency_position': _currencyPosition,
+      'date_format': _dateFormat,
+      'pin_lock_enabled': _pinLockEnabled,
+      'session_timeout_minutes': _sessionTimeoutMinutes,
+      'printer_paper_size': _printerPaperSize,
+      'auto_print_receipt': _autoPrintReceipt,
+      'receipt_header': _receiptHeader,
+      'receipt_footer': _receiptFooter,
+    };
+  }
+
+  Map<String, dynamic> _resolveSettingsMap({
+    Map<String, dynamic>? remote,
+    SharedPreferences? prefs,
+  }) {
+    String pickString(String key, String fallback) =>
+        (remote?[key] ?? prefs?.getString(key) ?? fallback).toString();
+    bool pickBool(String key, bool fallback) {
+      final raw = remote?[key];
+      if (raw is bool) return raw;
+      return prefs?.getBool(key) ?? fallback;
+    }
+    double pickDouble(String key, double fallback) =>
+        double.tryParse(remote?[key]?.toString() ?? '') ??
+        prefs?.getDouble(key) ??
+        fallback;
+    int pickInt(String key, int fallback) =>
+        int.tryParse(remote?[key]?.toString() ?? '') ??
+        prefs?.getInt(key) ??
+        fallback;
+
+    final storeName = pickString('store_name', 'Smart Store');
+    return {
+      'store_name': storeName,
+      'owner_name': pickString('owner_name', ''),
+      'store_address': pickString('store_address', ''),
+      'store_phone': pickString('store_phone', ''),
+      'store_gstin': pickString('store_gstin', ''),
+      'receipt_tagline': pickString(
+        'receipt_tagline',
+        'Thank you for shopping with us!',
+      ),
+      'merchant_upi_id': pickString('merchant_upi_id', 'smartdukan@okhdfcbank'),
+      'upi_display_name': pickString('upi_display_name', storeName),
+      'business_email': pickString('business_email', 'store@smartdukan.com'),
+      'default_payment_method': pickString('default_payment_method', 'UPI'),
+      'gateway_status': pickString('gateway_status', 'ACTIVE'),
+      'account_holder_name': pickString(
+        'account_holder_name',
+        'Smart Store Retail LLP',
+      ),
+      'bank_name': pickString('bank_name', 'HDFC Bank'),
+      'account_number': pickString('account_number', '50200012345678'),
+      'ifsc_code': pickString('ifsc_code', 'HDFC0001234'),
+      'account_type': pickString('account_type', 'Current'),
+      'settlement_status': pickString('settlement_status', 'Verified'),
+      'low_stock_threshold': pickDouble('low_stock_threshold', 10.0),
+      'low_stock_alert_enabled': pickBool('low_stock_alert_enabled', true),
+      'sgst_percent': pickDouble('sgst_percent', 0.0),
+      'cgst_percent': pickDouble('cgst_percent', 0.0),
+      'igst_percent': pickDouble('igst_percent', 0.0),
+      'tax_inclusive': pickBool('tax_inclusive', false),
+      'currency_symbol': pickString('currency_symbol', '₹'),
+      'currency_position': pickString('currency_position', 'before'),
+      'date_format': pickString('date_format', 'DD/MM/YYYY'),
+      'pin_lock_enabled': pickBool('pin_lock_enabled', false),
+      'session_timeout_minutes': pickInt('session_timeout_minutes', 30),
+      'printer_paper_size': pickString('printer_paper_size', '58mm'),
+      'auto_print_receipt': pickBool('auto_print_receipt', false),
+      'receipt_header': pickString('receipt_header', 'SMART STORE POS'),
+      'receipt_footer': pickString('receipt_footer', 'Visit Again!'),
+    };
+  }
+
+  /// Applies values from [map] to local state fields and returns `true` only
+  /// when at least one setting actually changed.
+  bool _applySettingsFromMap(Map<String, dynamic> map) {
+    final before = _currentSettingsMap();
+    _storeName = map['store_name'] as String;
+    _ownerName = (map['owner_name'] ?? '').toString();
+    _storeAddress = map['store_address'] as String;
+    _storePhone = map['store_phone'] as String;
+    _storeGSTIN = map['store_gstin'] as String;
+    _receiptTagline = map['receipt_tagline'] as String;
+    _merchantUpiId = map['merchant_upi_id'] as String;
+    _upiDisplayName = map['upi_display_name'] as String;
+    _businessEmail = map['business_email'] as String;
+    _defaultPaymentMethod = map['default_payment_method'] as String;
+    _gatewayStatus = map['gateway_status'] as String;
+    _accountHolderName = map['account_holder_name'] as String;
+    _bankName = map['bank_name'] as String;
+    _accountNumber = map['account_number'] as String;
+    _ifscCode = map['ifsc_code'] as String;
+    _accountType = map['account_type'] as String;
+    _settlementStatus = map['settlement_status'] as String;
+    _lowStockThreshold = map['low_stock_threshold'] as double;
+    _lowStockAlertEnabled = map['low_stock_alert_enabled'] as bool;
+    _sgst = map['sgst_percent'] as double;
+    _cgst = map['cgst_percent'] as double;
+    _igst = map['igst_percent'] as double;
+    _taxInclusive = map['tax_inclusive'] as bool;
+    _currencySymbol = map['currency_symbol'] as String;
+    _currencyPosition = map['currency_position'] as String;
+    _dateFormat = map['date_format'] as String;
+    _pinLockEnabled = map['pin_lock_enabled'] as bool;
+    _sessionTimeoutMinutes = map['session_timeout_minutes'] as int;
+    _printerPaperSize = map['printer_paper_size'] as String;
+    _autoPrintReceipt = map['auto_print_receipt'] as bool;
+    _receiptHeader = map['receipt_header'] as String;
+    _receiptFooter = map['receipt_footer'] as String;
+
+    for (final entry in map.entries) {
+      if (before[entry.key] != entry.value) return true;
+    }
+    return false;
+  }
+
+  /// Writes only keys whose values differ from what is currently cached in
+  /// [SharedPreferences].
+  Future<void> _persistChangedPrefs(
+    SharedPreferences prefs,
+    Map<String, dynamic> map,
+  ) async {
+    for (final entry in map.entries) {
+      final key = entry.key;
+      final value = entry.value;
+      if (value is String) {
+        if (prefs.getString(key) != value) {
+          await prefs.setString(key, value);
+        }
+      } else if (value is bool) {
+        if (prefs.getBool(key) != value) {
+          await prefs.setBool(key, value);
+        }
+      } else if (value is double) {
+        if (prefs.getDouble(key) != value) {
+          await prefs.setDouble(key, value);
+        }
+      } else if (value is int) {
+        if (prefs.getInt(key) != value) {
+          await prefs.setInt(key, value);
+        }
+      }
+    }
+  }
+
+  Future<void> _loadInitialSettings() async {
     final prefs = await SharedPreferences.getInstance();
-    
-    // Fetch remote settings from Supabase if available
+    final localMap = _resolveSettingsMap(prefs: prefs);
+    _cachedSettings = Map<String, dynamic>.from(localMap);
+
+    if (!mounted) return;
+    setState(() {
+      _applySettingsFromMap(localMap);
+      _isLoading = false;
+    });
+
+    await _syncRemoteSettings(prefs: prefs);
+  }
+
+  Future<void> _syncRemoteSettings({SharedPreferences? prefs}) async {
     Map<String, dynamic>? remote;
     try {
       remote = await ApiService().getStoreSettings();
     } catch (e) {
       debugPrint('Could not fetch remote store settings: $e');
+      return;
     }
 
-    if (!mounted) return;
-    setState(() {
-      _storeName = remote?['store_name'] ?? prefs.getString('store_name') ?? 'Smart Store';
-      _storeAddress = remote?['store_address'] ?? prefs.getString('store_address') ?? 'Main Road, Sample City';
-      _storePhone = remote?['store_phone'] ?? prefs.getString('store_phone') ?? '+91 9876543210';
-      _storeGSTIN = remote?['store_gstin'] ?? prefs.getString('store_gstin') ?? '27AAAAA0000A1Z5';
-      _receiptTagline = remote?['receipt_tagline'] ?? prefs.getString('receipt_tagline') ?? 'Thank you for shopping with us!';
+    final resolvedPrefs = prefs ?? await SharedPreferences.getInstance();
+    final merged = _resolveSettingsMap(remote: remote, prefs: resolvedPrefs);
+    final hasChanged = _applySettingsFromMap(merged);
+    _cachedSettings = Map<String, dynamic>.from(merged);
 
-      // Account & UPI settings
-      _merchantUpiId = remote?['merchant_upi_id'] ?? prefs.getString('merchant_upi_id') ?? 'smartdukan@okhdfcbank';
-      _upiDisplayName = remote?['upi_display_name'] ?? prefs.getString('upi_display_name') ?? _storeName;
-      _businessEmail = remote?['business_email'] ?? prefs.getString('business_email') ?? 'store@smartdukan.com';
-      _defaultPaymentMethod = remote?['default_payment_method'] ?? prefs.getString('default_payment_method') ?? 'UPI';
-      _gatewayStatus = remote?['gateway_status'] ?? prefs.getString('gateway_status') ?? 'ACTIVE';
-      _accountHolderName = remote?['account_holder_name'] ?? prefs.getString('account_holder_name') ?? 'Smart Store Retail LLP';
-      _bankName = remote?['bank_name'] ?? prefs.getString('bank_name') ?? 'HDFC Bank';
-      _accountNumber = remote?['account_number'] ?? prefs.getString('account_number') ?? '50200012345678';
-      _ifscCode = remote?['ifsc_code'] ?? prefs.getString('ifsc_code') ?? 'HDFC0001234';
-      _accountType = remote?['account_type'] ?? prefs.getString('account_type') ?? 'Current';
-      _settlementStatus = remote?['settlement_status'] ?? prefs.getString('settlement_status') ?? 'Verified';
+    if (hasChanged && mounted) {
+      setState(() {});
+    }
 
-      _lowStockThreshold = double.tryParse(remote?['low_stock_threshold']?.toString() ?? '') ?? prefs.getDouble('low_stock_threshold') ?? 10.0;
-      _lowStockAlertEnabled = remote?['low_stock_alert_enabled'] ?? prefs.getBool('low_stock_alert_enabled') ?? true;
-      _sgst = double.tryParse(remote?['sgst_percent']?.toString() ?? '') ?? prefs.getDouble('sgst_percent') ?? 0.0;
-      _cgst = double.tryParse(remote?['cgst_percent']?.toString() ?? '') ?? prefs.getDouble('cgst_percent') ?? 0.0;
-      _igst = double.tryParse(remote?['igst_percent']?.toString() ?? '') ?? prefs.getDouble('igst_percent') ?? 0.0;
-      _taxInclusive = remote?['tax_inclusive'] ?? prefs.getBool('tax_inclusive') ?? false;
-
-      _currencySymbol = remote?['currency_symbol'] ?? prefs.getString('currency_symbol') ?? '₹';
-      _currencyPosition = remote?['currency_position'] ?? prefs.getString('currency_position') ?? 'before';
-      _dateFormat = remote?['date_format'] ?? prefs.getString('date_format') ?? 'DD/MM/YYYY';
-
-      _pinLockEnabled = remote?['pin_lock_enabled'] ?? prefs.getBool('pin_lock_enabled') ?? false;
-      _sessionTimeoutMinutes = int.tryParse(remote?['session_timeout_minutes']?.toString() ?? '') ?? prefs.getInt('session_timeout_minutes') ?? 30;
-
-      _printerPaperSize = remote?['printer_paper_size'] ?? prefs.getString('printer_paper_size') ?? '58mm';
-      _autoPrintReceipt = remote?['auto_print_receipt'] ?? prefs.getBool('auto_print_receipt') ?? false;
-      _receiptHeader = remote?['receipt_header'] ?? prefs.getString('receipt_header') ?? 'SMART STORE POS';
-      _receiptFooter = remote?['receipt_footer'] ?? prefs.getString('receipt_footer') ?? 'Visit Again!';
-
-      _isLoading = false;
-    });
-
-    // Update local cache
-    await prefs.setString('store_name', _storeName);
-    await prefs.setString('store_address', _storeAddress);
-    await prefs.setString('store_phone', _storePhone);
-    await prefs.setString('store_gstin', _storeGSTIN);
-    await prefs.setString('receipt_tagline', _receiptTagline);
-    await prefs.setString('merchant_upi_id', _merchantUpiId);
-    await prefs.setString('upi_display_name', _upiDisplayName);
-    await prefs.setString('business_email', _businessEmail);
-    await prefs.setString('default_payment_method', _defaultPaymentMethod);
-    await prefs.setString('gateway_status', _gatewayStatus);
-    await prefs.setString('account_holder_name', _accountHolderName);
-    await prefs.setString('bank_name', _bankName);
-    await prefs.setString('account_number', _accountNumber);
-    await prefs.setString('ifsc_code', _ifscCode);
-    await prefs.setString('account_type', _accountType);
-    await prefs.setString('settlement_status', _settlementStatus);
-    await prefs.setDouble('low_stock_threshold', _lowStockThreshold);
-    await prefs.setBool('low_stock_alert_enabled', _lowStockAlertEnabled);
-    await prefs.setDouble('sgst_percent', _sgst);
-    await prefs.setDouble('cgst_percent', _cgst);
-    await prefs.setDouble('igst_percent', _igst);
-    await prefs.setBool('tax_inclusive', _taxInclusive);
-    await prefs.setString('currency_symbol', _currencySymbol);
-    await prefs.setString('currency_position', _currencyPosition);
-    await prefs.setString('date_format', _dateFormat);
-    await prefs.setBool('pin_lock_enabled', _pinLockEnabled);
-    await prefs.setInt('session_timeout_minutes', _sessionTimeoutMinutes);
-    await prefs.setString('printer_paper_size', _printerPaperSize);
-    await prefs.setBool('auto_print_receipt', _autoPrintReceipt);
-    await prefs.setString('receipt_header', _receiptHeader);
-    await prefs.setString('receipt_footer', _receiptFooter);
+    await _persistChangedPrefs(resolvedPrefs, merged);
   }
 
   Future<void> _saveSettings() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('store_name', _storeName);
-    await prefs.setString('store_address', _storeAddress);
-    await prefs.setString('store_phone', _storePhone);
-    await prefs.setString('store_gstin', _storeGSTIN);
-    await prefs.setString('receipt_tagline', _receiptTagline);
-
-    await prefs.setString('merchant_upi_id', _merchantUpiId);
-    await prefs.setString('upi_display_name', _upiDisplayName);
-    await prefs.setString('business_email', _businessEmail);
-    await prefs.setString('default_payment_method', _defaultPaymentMethod);
-    await prefs.setString('gateway_status', _gatewayStatus);
-    await prefs.setString('account_holder_name', _accountHolderName);
-    await prefs.setString('bank_name', _bankName);
-    await prefs.setString('account_number', _accountNumber);
-    await prefs.setString('ifsc_code', _ifscCode);
-    await prefs.setString('account_type', _accountType);
-    await prefs.setString('settlement_status', _settlementStatus);
-
-    await prefs.setDouble('low_stock_threshold', _lowStockThreshold);
-    await prefs.setBool('low_stock_alert_enabled', _lowStockAlertEnabled);
-    await prefs.setDouble('sgst_percent', _sgst);
-    await prefs.setDouble('cgst_percent', _cgst);
-    await prefs.setDouble('igst_percent', _igst);
-    await prefs.setBool('tax_inclusive', _taxInclusive);
-
-    await prefs.setString('currency_symbol', _currencySymbol);
-    await prefs.setString('currency_position', _currencyPosition);
-    await prefs.setString('date_format', _dateFormat);
-
-    await prefs.setBool('pin_lock_enabled', _pinLockEnabled);
-    await prefs.setInt('session_timeout_minutes', _sessionTimeoutMinutes);
-
-    await prefs.setString('printer_paper_size', _printerPaperSize);
-    await prefs.setBool('auto_print_receipt', _autoPrintReceipt);
-    await prefs.setString('receipt_header', _receiptHeader);
-    await prefs.setString('receipt_footer', _receiptFooter);
+    final map = _currentSettingsMap();
+    _cachedSettings = Map<String, dynamic>.from(map);
+    await _persistChangedPrefs(prefs, map);
 
     // Immediately notify all app screens (instant UI response)
     DataRepository().notifySettingsChanged();
+    unawaited(
+      StoreProfileService().saveStoreDetails(
+        businessName: _storeName,
+        ownerName: _ownerName,
+        phone: _storePhone,
+        address: _storeAddress,
+        gstin: _storeGSTIN,
+      ),
+    );
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -215,39 +322,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     // Save permanently to remote database in background
     unawaited(
-      ApiService().saveStoreSettings({
-        'store_name': _storeName,
-        'store_address': _storeAddress,
-        'store_phone': _storePhone,
-        'store_gstin': _storeGSTIN,
-        'receipt_tagline': _receiptTagline,
-        'merchant_upi_id': _merchantUpiId,
-        'upi_display_name': _upiDisplayName,
-        'business_email': _businessEmail,
-        'default_payment_method': _defaultPaymentMethod,
-        'gateway_status': _gatewayStatus,
-        'account_holder_name': _accountHolderName,
-        'bank_name': _bankName,
-        'account_number': _accountNumber,
-        'ifsc_code': _ifscCode,
-        'account_type': _accountType,
-        'settlement_status': _settlementStatus,
-        'low_stock_threshold': _lowStockThreshold,
-        'low_stock_alert_enabled': _lowStockAlertEnabled,
-        'sgst_percent': _sgst,
-        'cgst_percent': _cgst,
-        'igst_percent': _igst,
-        'tax_inclusive': _taxInclusive,
-        'currency_symbol': _currencySymbol,
-        'currency_position': _currencyPosition,
-        'date_format': _dateFormat,
-        'pin_lock_enabled': _pinLockEnabled,
-        'session_timeout_minutes': _sessionTimeoutMinutes,
-        'printer_paper_size': _printerPaperSize,
-        'auto_print_receipt': _autoPrintReceipt,
-        'receipt_header': _receiptHeader,
-        'receipt_footer': _receiptFooter,
-      }).catchError((e) {
+      ApiService().saveStoreSettings(map).catchError((e) {
         debugPrint('Error persisting settings to database: $e');
       }),
     );
@@ -291,17 +366,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           );
 
           return AlertDialog(
-            backgroundColor: AppTheme.surfaceContainerLowest,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: AppTheme.outlineVariant),
+            ),
             title: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.account_balance_wallet_rounded, color: AppTheme.primary, size: 22),
+                _buildIconBadge(
+                  Icons.account_balance_wallet_rounded,
+                  const Color(0xFF15803D),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -310,15 +384,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       Text(
                         'Account & Payment Settings',
-                        style: GoogleFonts.manrope(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 17,
                           color: AppTheme.primary,
                         ),
                       ),
                       Text(
                         'Configure merchant UPI, settlement bank & payment gateway',
-                        style: GoogleFonts.inter(fontSize: 11, color: AppTheme.outline),
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          color: AppTheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
@@ -709,11 +786,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.surfaceContainerLowest,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: AppTheme.outlineVariant),
+        ),
         title: Text(
           'Payment Gateway Diagnostics',
-          style: GoogleFonts.manrope(fontWeight: FontWeight.bold, color: AppTheme.primary),
+          style: GoogleFonts.outfit(
+            fontWeight: FontWeight.w700,
+            color: AppTheme.primary,
+          ),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -766,6 +849,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // ─── 1. STORE DETAILS DIALOG ──────────────────────────────────────
   void _showStoreDetailsDialog() {
     final nameCtrl = TextEditingController(text: _storeName);
+    final ownerCtrl = TextEditingController(text: _ownerName);
     final addrCtrl = TextEditingController(text: _storeAddress);
     final phoneCtrl = TextEditingController(text: _storePhone);
     final gstinCtrl = TextEditingController(text: _storeGSTIN);
@@ -774,16 +858,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.surfaceContainerLowest,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: AppTheme.outlineVariant),
+        ),
         title: Row(
           children: [
-            const Icon(Icons.storefront_rounded, color: AppTheme.primary),
+            _buildIconBadge(
+              Icons.storefront_rounded,
+              AppTheme.categoryBadgeText,
+            ),
             const SizedBox(width: 10),
             Text(
               'Store Details',
-              style: GoogleFonts.manrope(
-                fontWeight: FontWeight.bold,
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.w700,
                 color: AppTheme.primary,
               ),
             ),
@@ -793,13 +883,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _buildTextInput('Store Name', nameCtrl, icon: Icons.store),
+              _buildTextInput('Business Name', nameCtrl, icon: Icons.store),
+              const SizedBox(height: 12),
+              _buildTextInput('Owner Name', ownerCtrl, icon: Icons.person_outline),
               const SizedBox(height: 12),
               _buildTextInput('Address', addrCtrl, maxLines: 2, icon: Icons.location_on),
               const SizedBox(height: 12),
               _buildTextInput('Phone', phoneCtrl, icon: Icons.phone),
               const SizedBox(height: 12),
-              _buildTextInput('GSTIN / Tax ID', gstinCtrl, icon: Icons.receipt_long),
+              _buildTextInput('GSTIN / Tax ID (Optional)', gstinCtrl, icon: Icons.receipt_long),
               const SizedBox(height: 12),
               _buildTextInput('Receipt Tagline', taglineCtrl, icon: Icons.style),
             ],
@@ -814,9 +906,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onPressed: () {
               setState(() {
                 _storeName = nameCtrl.text.trim();
+                _ownerName = ownerCtrl.text.trim();
                 _storeAddress = addrCtrl.text.trim();
                 _storePhone = phoneCtrl.text.trim();
-                _storeGSTIN = gstinCtrl.text.trim();
+                _storeGSTIN = gstinCtrl.text.trim().toUpperCase();
                 _receiptTagline = taglineCtrl.text.trim();
               });
               Navigator.pop(context);
@@ -850,16 +943,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setModalState) => AlertDialog(
-          backgroundColor: AppTheme.surfaceContainerLowest,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: AppTheme.outlineVariant),
+          ),
           title: Row(
             children: [
-              const Icon(Icons.percent_rounded, color: AppTheme.primary),
+              _buildIconBadge(Icons.percent_rounded, AppTheme.secondary),
               const SizedBox(width: 10),
               Text(
                 'Tax & Inventory Rules',
-                style: GoogleFonts.manrope(
-                  fontWeight: FontWeight.bold,
+                style: GoogleFonts.outfit(
+                  fontWeight: FontWeight.w700,
                   color: AppTheme.primary,
                 ),
               ),
@@ -980,16 +1076,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setModalState) => AlertDialog(
-          backgroundColor: AppTheme.surfaceContainerLowest,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: AppTheme.outlineVariant),
+          ),
           title: Row(
             children: [
-              const Icon(Icons.language_rounded, color: AppTheme.primary),
+              _buildIconBadge(
+                Icons.language_rounded,
+                AppTheme.categoryBadgeText,
+              ),
               const SizedBox(width: 10),
               Text(
                 'Currency & Regional',
-                style: GoogleFonts.manrope(
-                  fontWeight: FontWeight.bold,
+                style: GoogleFonts.outfit(
+                  fontWeight: FontWeight.w700,
                   color: AppTheme.primary,
                 ),
               ),
@@ -1088,16 +1190,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setModalState) => AlertDialog(
-          backgroundColor: AppTheme.surfaceContainerLowest,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: AppTheme.outlineVariant),
+          ),
           title: Row(
             children: [
-              const Icon(Icons.security_rounded, color: AppTheme.primary),
+              _buildIconBadge(Icons.security_rounded, AppTheme.primary),
               const SizedBox(width: 10),
               Text(
                 'Security Settings',
-                style: GoogleFonts.manrope(
-                  fontWeight: FontWeight.bold,
+                style: GoogleFonts.outfit(
+                  fontWeight: FontWeight.w700,
                   color: AppTheme.primary,
                 ),
               ),
@@ -1136,19 +1241,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onChanged: (val) {
                     if (val != null) setModalState(() => tempTimeout = val);
                   },
-                ),
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Password reset link sent to your registered email.')),
-                    );
-                  },
-                  icon: const Icon(Icons.lock_reset_rounded, size: 18),
-                  label: const Text('Send Password Reset Email'),
-                  style: OutlinedButton.styleFrom(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
                 ),
               ],
             ),
@@ -1191,16 +1283,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setModalState) => AlertDialog(
-          backgroundColor: AppTheme.surfaceContainerLowest,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: AppTheme.outlineVariant),
+          ),
           title: Row(
             children: [
-              const Icon(Icons.print_rounded, color: AppTheme.primary),
+              _buildIconBadge(Icons.print_rounded, AppTheme.primary),
               const SizedBox(width: 10),
               Text(
                 'Printers & POS Hardware',
-                style: GoogleFonts.manrope(
-                  fontWeight: FontWeight.bold,
+                style: GoogleFonts.outfit(
+                  fontWeight: FontWeight.w700,
                   color: AppTheme.primary,
                 ),
               ),
@@ -1274,16 +1369,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppTheme.surfaceContainerLowest,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: AppTheme.outlineVariant),
+        ),
         title: Row(
           children: [
-            const Icon(Icons.cloud_sync_rounded, color: AppTheme.primary),
+            _buildIconBadge(Icons.cloud_sync_rounded, AppTheme.secondary),
             const SizedBox(width: 10),
             Text(
               'Backup & System Data',
-              style: GoogleFonts.manrope(
-                fontWeight: FontWeight.bold,
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.w700,
                 color: AppTheme.primary,
               ),
             ),
@@ -1334,11 +1432,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.surfaceContainerLowest,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: AppTheme.outlineVariant),
+        ),
         title: Text(
           'Backup Payload Ready',
-          style: GoogleFonts.manrope(fontWeight: FontWeight.bold, color: AppTheme.primary),
+          style: GoogleFonts.outfit(
+            fontWeight: FontWeight.w700,
+            color: AppTheme.primary,
+          ),
         ),
         content: SizedBox(
           width: double.maxFinite,
@@ -1381,16 +1485,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.surfaceContainerLowest,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: AppTheme.outlineVariant),
+        ),
         title: Row(
           children: [
-            const Icon(Icons.info_outline_rounded, color: AppTheme.primary),
+            _buildIconBadge(
+              Icons.info_outline_rounded,
+              const Color(0xFF15803D),
+            ),
             const SizedBox(width: 10),
             Text(
               'About Smart Dukan',
-              style: GoogleFonts.manrope(
-                fontWeight: FontWeight.bold,
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.w700,
                 color: AppTheme.primary,
               ),
             ),
@@ -1473,9 +1583,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
           : null,
       decoration: InputDecoration(
         labelText: label,
+        labelStyle: GoogleFonts.inter(
+          fontSize: 12.5,
+          color: AppTheme.onSurfaceVariant,
+        ),
         counterText: phoneMode ? '' : null,
-        prefixIcon: icon != null ? Icon(icon, size: 20) : null,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        prefixIcon: icon != null ? Icon(icon, size: 19) : null,
+        isDense: true,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppTheme.outlineVariant),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppTheme.outlineVariant),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppTheme.primary, width: 1.4),
+        ),
         filled: true,
         fillColor: AppTheme.surfaceContainerLow,
       ),
@@ -1488,8 +1614,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
       keyboardType: TextInputType.number,
       decoration: InputDecoration(
         labelText: label,
+        labelStyle: GoogleFonts.inter(
+          fontSize: 12.5,
+          color: AppTheme.onSurfaceVariant,
+        ),
         suffixText: suffix,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        isDense: true,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppTheme.outlineVariant),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppTheme.outlineVariant),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppTheme.primary, width: 1.4),
+        ),
         filled: true,
         fillColor: AppTheme.surfaceContainerLow,
       ),
@@ -1498,6 +1640,184 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final sections = <Widget>[
+      _buildSection(
+        icon: Icons.storefront_rounded,
+        title: 'Business Information',
+        entries: [
+          ListenableBuilder(
+            listenable: BranchService(),
+            builder: (context, _) {
+              return ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 58),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      _buildIconBadge(
+                        Icons.store_rounded,
+                        AppTheme.categoryBadgeText,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Active Branch',
+                              style: GoogleFonts.outfit(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14.5,
+                                color: AppTheme.primary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Current outlet: ${BranchService().currentBranch}',
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                color: AppTheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const BranchSelector(),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+          _buildSettingItem(
+            Icons.store_outlined,
+            'Store Details',
+            [
+              _storeName,
+              if (_ownerName.trim().isNotEmpty) _ownerName.trim(),
+              if (_storePhone.trim().isNotEmpty) _storePhone.trim(),
+            ].join(' • '),
+            iconColor: AppTheme.categoryBadgeText,
+            onTap: _showStoreDetailsDialog,
+          ),
+          _buildSettingItem(
+            Icons.storefront_rounded,
+            'Branch Management',
+            'Add, Edit, or Switch store outlet locations',
+            iconColor: AppTheme.primary,
+            onTap: () => context.push('/settings/branches'),
+          ),
+        ],
+      ),
+      _buildSection(
+        icon: Icons.account_balance_wallet_outlined,
+        title: 'Account & Payments',
+        entries: [
+          _buildSettingItem(
+            Icons.qr_code_2_rounded,
+            'Merchant UPI & Payment Gateway',
+            'VPA: $_merchantUpiId • Default: $_defaultPaymentMethod',
+            iconColor: const Color(0xFF15803D),
+            badgeText: _gatewayStatus,
+            badgePositive: _gatewayStatus.toUpperCase() == 'ACTIVE',
+            onTap: _showAccountAndPaymentDialog,
+          ),
+          _buildSettingItem(
+            Icons.account_balance_rounded,
+            'Settlement Bank Account',
+            '$_bankName (${_accountNumber.length > 4 ? "...${_accountNumber.substring(_accountNumber.length - 4)}" : _accountNumber}) • IFSC: $_ifscCode',
+            iconColor: const Color(0xFF15803D),
+            onTap: _showAccountAndPaymentDialog,
+          ),
+        ],
+      ),
+      _buildSection(
+        icon: Icons.percent_rounded,
+        title: 'Tax & Inventory Rules',
+        entries: [
+          _buildSettingItem(
+            Icons.percent_rounded,
+            'Tax Rates & Stock Thresholds',
+            'SGST $_sgst%, CGST $_cgst%, IGST $_igst% • Low Stock: ${_lowStockThreshold.round()} units',
+            iconColor: AppTheme.secondary,
+            badgeText: _lowStockAlertEnabled ? 'ALERTS ON' : 'ALERTS OFF',
+            badgePositive: _lowStockAlertEnabled,
+            onTap: _showTaxAndStockDialog,
+          ),
+        ],
+      ),
+      _buildSection(
+        icon: Icons.devices_other_rounded,
+        title: 'Regional & POS Hardware',
+        entries: [
+          _buildSettingItem(
+            Icons.language_rounded,
+            'Currency & Format',
+            'Currency: $_currencySymbol ($_currencyPosition) • Date: $_dateFormat',
+            iconColor: AppTheme.categoryBadgeText,
+            onTap: _showLocalizationDialog,
+          ),
+          _buildSettingItem(
+            Icons.print_rounded,
+            'Printers & POS Hardware',
+            'Thermal Paper: $_printerPaperSize • Auto-print: ${_autoPrintReceipt ? "ON" : "OFF"}',
+            iconColor: AppTheme.primary,
+            badgeText: _autoPrintReceipt ? 'AUTO ON' : 'MANUAL',
+            badgePositive: _autoPrintReceipt,
+            onTap: _showPrinterDialog,
+          ),
+        ],
+      ),
+      _buildSection(
+        icon: Icons.shield_outlined,
+        title: 'Users & Security',
+        entries: [
+          _buildSettingItem(
+            Icons.people_rounded,
+            'User Management & Access Control',
+            'Verify staff, assign branch outlets, manage roles & audit logs',
+            iconColor: AppTheme.categoryBadgeText,
+            onTap: () => context.push('/settings/users'),
+          ),
+          _buildSettingItem(
+            Icons.security_rounded,
+            'Security & Access',
+            'PIN Lock: ${_pinLockEnabled ? "ENABLED" : "DISABLED"} • Timeout: $_sessionTimeoutMinutes mins',
+            iconColor: AppTheme.primary,
+            badgeText: _pinLockEnabled ? 'PIN ON' : 'PIN OFF',
+            badgePositive: _pinLockEnabled,
+            onTap: _showSecurityDialog,
+          ),
+        ],
+      ),
+      _buildSection(
+        icon: Icons.settings_suggest_outlined,
+        title: 'System & Backup',
+        entries: [
+          _buildSettingItem(
+            Icons.cloud_sync_rounded,
+            'Backup & Data Export',
+            'Export JSON backup payload and purge offline cache',
+            iconColor: AppTheme.secondary,
+            onTap: _showBackupRestoreDialog,
+          ),
+          _buildSettingItem(
+            Icons.info_outline_rounded,
+            'About & System Status',
+            'Version 1.2.0 • Supabase Connection Active',
+            iconColor: const Color(0xFF15803D),
+            badgeText: 'ONLINE',
+            badgePositive: true,
+            onTap: _showAboutDialog,
+          ),
+        ],
+      ),
+    ];
+
     return Skeletonizer(
       enabled: _isLoading,
       containersColor: AppTheme.outline,
@@ -1509,10 +1829,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         backgroundColor: AppTheme.background,
         appBar: AppBar(
           backgroundColor: AppTheme.background,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
           elevation: 0,
           centerTitle: true,
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_rounded, color: AppTheme.primary),
+            tooltip: 'Back',
             onPressed: () => context.pop(),
           ),
           title: Text(
@@ -1526,261 +1849,138 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           actions: [
             IconButton(
+              onPressed: _syncRemoteSettings,
+              icon: const Icon(Icons.refresh_rounded, color: AppTheme.primary),
+              tooltip: 'Refresh Settings',
+            ),
+            IconButton(
               onPressed: () => context.push('/settings/users'),
               icon: const Icon(Icons.people_alt_outlined, color: AppTheme.primary),
               tooltip: 'User Management',
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 4),
           ],
         ),
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'SYSTEM',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w900,
-                  color: AppTheme.secondary,
-                  letterSpacing: 1.5,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Configuration',
-                style: GoogleFonts.manrope(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.primary,
-                ),
-              ),
-              const SizedBox(height: 32),
-
-              // SECTION 1: BUSINESS & STORE
-              _buildSection(
-                title: 'Business Information',
-                children: [
-                  ListenableBuilder(
-                    listenable: BranchService(),
-                    builder: (context, _) {
-                      return ListTile(
-                        leading: Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppTheme.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(Icons.store_rounded, color: AppTheme.primary, size: 20),
-                        ),
-                        title: Text(
-                          'Active Branch',
-                          style: GoogleFonts.manrope(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                            color: AppTheme.primary,
-                          ),
-                        ),
-                        subtitle: Text(
-                          'Current outlet: ${BranchService().currentBranch}',
-                          style: GoogleFonts.inter(fontSize: 12, color: AppTheme.outline),
-                        ),
-                        trailing: const BranchSelector(),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                      );
-                    },
-                  ),
-                  const Divider(height: 1),
-                  _buildSettingItem(
-                    Icons.store_rounded,
-                    'Store Details',
-                    '$_storeName • $_storePhone',
-                    onTap: _showStoreDetailsDialog,
-                  ),
-                  const Divider(height: 1),
-                  _buildSettingItem(
-                    Icons.storefront_rounded,
-                    'Branch Management',
-                    'Add, Edit, or Switch store outlet locations',
-                    onTap: () => context.push('/settings/branches'),
-                  ),
-                  const Divider(height: 1),
-                  _buildSettingItem(
-                    Icons.groups_rounded,
-                    'Supplier Directory',
-                    'Manage vendor profiles and contacts',
-                    onTap: () => context.push('/suppliers'),
-                  ),
+        body: RefreshIndicator(
+          onRefresh: _syncRemoteSettings,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (int i = 0; i < sections.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 18),
+                  sections[i],
                 ],
-              ),
-              const SizedBox(height: 32),
-
-              // SECTION 2: ACCOUNT & PAYMENT SETTINGS
-              _buildSection(
-                title: 'Account & Payment Settings',
-                children: [
-                  _buildSettingItem(
-                    Icons.qr_code_2_rounded,
-                    'Merchant UPI & Payment Gateway',
-                    'VPA: $_merchantUpiId • Default: $_defaultPaymentMethod • Status: $_gatewayStatus',
-                    onTap: _showAccountAndPaymentDialog,
-                  ),
-                  const Divider(height: 1),
-                  _buildSettingItem(
-                    Icons.account_balance_rounded,
-                    'Settlement Bank Account',
-                    '$_bankName (${_accountNumber.length > 4 ? "...${_accountNumber.substring(_accountNumber.length - 4)}" : _accountNumber}) • IFSC: $_ifscCode',
-                    onTap: _showAccountAndPaymentDialog,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 32),
-
-              // SECTION 3: TAX & INVENTORY
-              _buildSection(
-                title: 'Tax & Inventory Rules',
-                children: [
-                  _buildSettingItem(
-                    Icons.percent_rounded,
-                    'Tax Rates & Stock Thresholds',
-                    'SGST $_sgst%, CGST $_cgst%, IGST $_igst% • Low Stock: ${_lowStockThreshold.round()} units',
-                    onTap: _showTaxAndStockDialog,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 32),
-
-              // SECTION 3: LOCALIZATION & HARDWARE
-              _buildSection(
-                title: 'Regional & POS Hardware',
-                children: [
-                  _buildSettingItem(
-                    Icons.language_rounded,
-                    'Currency & Format',
-                    'Currency: $_currencySymbol ($_currencyPosition) • Date: $_dateFormat',
-                    onTap: _showLocalizationDialog,
-                  ),
-                  const Divider(height: 1),
-                  _buildSettingItem(
-                    Icons.print_rounded,
-                    'Printers & POS Hardware',
-                    'Thermal Paper: $_printerPaperSize • Auto-print: ${_autoPrintReceipt ? "ON" : "OFF"}',
-                    onTap: _showPrinterDialog,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 32),
-
-              // SECTION 4: USER & SECURITY
-              _buildSection(
-                title: 'User Management & Security',
-                children: [
-                  _buildSettingItem(
-                    Icons.people_rounded,
-                    'Staff & Role Management',
-                    'Configure permissions for Owner, Manager, and Staff',
-                    onTap: () => context.push('/settings/users'),
-                  ),
-                  const Divider(height: 1),
-                  _buildSettingItem(
-                    Icons.security_rounded,
-                    'Security & Access',
-                    'PIN Lock: ${_pinLockEnabled ? "ENABLED" : "DISABLED"} • Timeout: $_sessionTimeoutMinutes mins',
-                    onTap: _showSecurityDialog,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 32),
-
-              // SECTION 5: SYSTEM & DATA
-              _buildSection(
-                title: 'System & Backup',
-                children: [
-                  _buildSettingItem(
-                    Icons.cloud_sync_rounded,
-                    'Backup & Data Export',
-                    'Export JSON backup payload and purge offline cache',
-                    onTap: _showBackupRestoreDialog,
-                  ),
-                  const Divider(height: 1),
-                  _buildSettingItem(
-                    Icons.info_outline_rounded,
-                    'About & System Status',
-                    'Version 1.2.0 • Supabase Connection Active',
-                    onTap: _showAboutDialog,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 48),
-
-              // SIGN OUT BUTTON
-              Center(
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    AuthProvider.of(context).logout();
-                    context.go('/login');
-                  },
-                  icon: const Icon(Icons.logout_rounded),
-                  label: const Text('Sign Out'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.errorContainer,
-                    foregroundColor: AppTheme.error,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 32,
-                      vertical: 16,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    elevation: 0,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 48),
-            ],
+                const SizedBox(height: 24),
+                _buildSignOutButton(),
+                const SizedBox(height: 16),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
+  Widget _buildSignOutButton() {
+    return InkWell(
+      onTap: () {
+        _cachedSettings = null;
+        AuthProvider.of(context).logout();
+        context.go('/login');
+      },
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 50),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF5F5),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFFEE2E2)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.02),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.logout_rounded, color: AppTheme.error, size: 20),
+            const SizedBox(width: 8),
+            Text(
+              'Sign Out',
+              style: GoogleFonts.outfit(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.error,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildIconBadge(IconData icon, Color iconColor) {
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.outlineVariant),
+      ),
+      child: Icon(icon, color: iconColor, size: 19),
+    );
+  }
+
   Widget _buildSection({
+    required IconData icon,
     required String title,
-    required List<Widget> children,
+    required List<Widget> entries,
   }) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 16, bottom: 8),
-          child: Text(
-            title.toUpperCase(),
-            style: GoogleFonts.inter(
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              color: AppTheme.outline,
-              letterSpacing: 1.5,
+        Row(
+          children: [
+            Icon(icon, size: 19, color: AppTheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.primary,
+                ),
+              ),
             ),
-          ),
+          ],
         ),
+        const SizedBox(height: 10),
         Container(
           decoration: BoxDecoration(
-            color: AppTheme.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(20),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppTheme.outlineVariant),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.02),
+                color: Colors.black.withValues(alpha: 0.03),
                 blurRadius: 10,
                 offset: const Offset(0, 4),
               ),
             ],
-            border: Border.all(
-              color: AppTheme.outlineVariant.withValues(alpha: 0.5),
-            ),
           ),
-          child: Column(children: children),
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: entries),
         ),
       ],
     );
@@ -1790,37 +1990,96 @@ class _SettingsScreenState extends State<SettingsScreen> {
     IconData icon,
     String title,
     String subtitle, {
+    Color iconColor = AppTheme.primary,
+    String? badgeText,
+    bool badgePositive = true,
     VoidCallback? onTap,
   }) {
-    return ListTile(
-      leading: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: AppTheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Icon(icon, color: AppTheme.primary, size: 20),
-      ),
-      title: Text(
-        title,
-        style: GoogleFonts.manrope(
-          fontWeight: FontWeight.bold,
-          fontSize: 15,
-          color: AppTheme.primary,
-        ),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: GoogleFonts.inter(fontSize: 12, color: AppTheme.outline),
-      ),
-      trailing: const Icon(
-        Icons.chevron_right_rounded,
-        color: AppTheme.outlineVariant,
-        size: 20,
-      ),
+    final Color pillBg = badgePositive
+        ? const Color(0xFFDCFCE7)
+        : AppTheme.surfaceContainerLow;
+    final Color pillBorder = badgePositive
+        ? const Color(0xFFBBF7D0)
+        : AppTheme.outlineVariant;
+    final Color pillFg = badgePositive
+        ? const Color(0xFF15803D)
+        : AppTheme.onSurfaceVariant;
+
+    return InkWell(
       onTap: onTap,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 58),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              _buildIconBadge(icon, iconColor),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14.5,
+                              color: AppTheme.primary,
+                            ),
+                          ),
+                        ),
+                        if (badgeText != null) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: pillBg,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: pillBorder),
+                            ),
+                            child: Text(
+                              badgeText,
+                              style: GoogleFonts.inter(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: pillFg,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: AppTheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppTheme.onSurfaceVariant,
+                size: 20,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

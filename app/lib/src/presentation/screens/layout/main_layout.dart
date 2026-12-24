@@ -101,6 +101,7 @@ class MainLayout extends StatelessWidget {
               child: Column(
                 children: [
                   _sidebarItem(context, 'Dashboard', 'https://img.icons8.com/3d-fluency/94/control-panel.png', '/dashboard', location == '/dashboard', isCompact),
+                  _sidebarItem(context, 'Analytics', 'https://img.icons8.com/3d-fluency/94/combo-chart.png', '/analytics', location.startsWith('/analytics'), isCompact),
                   _sidebarItem(context, 'Inventory', 'https://img.icons8.com/3d-fluency/94/package.png', '/inventory', location.startsWith('/inventory'), isCompact),
                   _sidebarItem(context, 'Sales', 'https://img.icons8.com/3d-fluency/94/shopping-bag.png', '/sales', location == '/sales', isCompact),
                   _sidebarItem(context, 'Purchase', 'https://img.icons8.com/3d-fluency/94/money.png', '/purchase', location == '/purchase', isCompact),
