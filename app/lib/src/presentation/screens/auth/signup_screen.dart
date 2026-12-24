@@ -15,9 +15,10 @@ class SignupScreen extends StatefulWidget {
 }
 
 class _SignupScreenState extends State<SignupScreen> {
+  final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  String _selectedRole = 'owner';
+  String _selectedRole = 'cashier';
   String? _selectedBranchId;
   String? _selectedBranchName;
   bool _isLoading = false;
@@ -27,9 +28,10 @@ class _SignupScreenState extends State<SignupScreen> {
   List<Map<String, dynamic>> _branches = [];
 
   final List<Map<String, String>> _roles = [
+    {'value': 'cashier', 'label': 'Cashier / Billing Staff'},
+    {'value': 'inventory_clerk', 'label': 'Inventory Clerk'},
+    {'value': 'manager', 'label': 'Store Manager'},
     {'value': 'owner', 'label': 'Store Owner'},
-    {'value': 'manager', 'label': 'Manager'},
-    {'value': 'staff', 'label': 'Sales Staff'},
   ];
 
   @override
@@ -76,6 +78,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
   @override
   void dispose() {
+    _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -83,12 +86,13 @@ class _SignupScreenState extends State<SignupScreen> {
 
   Future<void> _handleSignup() async {
     setState(() => _isLoading = true);
+    final name = _nameController.text.trim();
     final email = _emailController.text.trim();
     final password = _passwordController.text;
 
-    if (email.isEmpty || password.isEmpty) {
+    if (name.isEmpty || email.isEmpty || password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please fill all fields')),
+        const SnackBar(content: Text('Please fill all required fields')),
       );
       setState(() => _isLoading = false);
       return;
@@ -100,12 +104,18 @@ class _SignupScreenState extends State<SignupScreen> {
       role: _selectedRole,
       branchId: _selectedBranchId,
       branchName: _selectedBranchName,
+      name: name,
     );
     if (!mounted) return;
     setState(() => _isLoading = false);
 
     if (errorMessage == null) {
-      // Clear auto-login session so they have to manually login
+      if (_selectedRole == 'owner') {
+        context.go('/dashboard');
+        return;
+      }
+
+      // Clear auto-login session so staff have to await verification and manually login
       await widget.authService.logout();
       if (!mounted) return;
 
@@ -114,20 +124,20 @@ class _SignupScreenState extends State<SignupScreen> {
         barrierDismissible: false,
         builder: (BuildContext context) {
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
             title: Row(
               children: [
-                const Icon(Icons.check_circle_outline, color: Colors.green, size: 28),
+                const Icon(Icons.shield_outlined, color: Color(0xFF0F766E), size: 28),
                 const SizedBox(width: 10),
                 Text(
-                  'Account Created',
-                  style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 20),
+                  'Registration Submitted',
+                  style: GoogleFonts.outfit(fontWeight: FontWeight.w800, fontSize: 18),
                 ),
               ],
             ),
             content: Text(
-              'Your account has been successfully created. You can now sign in with your credentials.',
-              style: GoogleFonts.nunitoSans(fontSize: 14, color: AppTheme.onSurfaceVariant),
+              'Your staff registration has been received successfully.\n\nYour account is now pending approval. You will be able to log in as soon as your account and branch outlet are verified.',
+              style: GoogleFonts.inter(fontSize: 13, height: 1.45, color: AppTheme.onSurfaceVariant),
             ),
             actions: [
               TextButton(
@@ -136,9 +146,9 @@ class _SignupScreenState extends State<SignupScreen> {
                   context.go('/login');
                 },
                 child: Text(
-                  'SIGN IN NOW',
-                  style: GoogleFonts.nunitoSans(
-                    fontWeight: FontWeight.bold,
+                  'PROCEED TO LOGIN',
+                  style: GoogleFonts.inter(
+                    fontWeight: FontWeight.w800,
                     color: AppTheme.primary,
                   ),
                 ),
@@ -192,14 +202,21 @@ class _SignupScreenState extends State<SignupScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Join Popular Collection and manage your retail empire',
+                      'Create your account to manage your store',
                       style: GoogleFonts.nunitoSans(
                         fontSize: 14,
                         color: AppTheme.onSurfaceVariant,
                       ),
                       textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: 40),
+                    const SizedBox(height: 32),
+                    _buildTextField(
+                      controller: _nameController,
+                      label: 'Full Name',
+                      icon: Icons.person_outline_rounded,
+                      keyboardType: TextInputType.name,
+                    ),
+                    const SizedBox(height: 20),
                     _buildTextField(
                       controller: _emailController,
                       label: 'Email Address',

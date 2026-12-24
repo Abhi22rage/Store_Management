@@ -1,20 +1,21 @@
 import 'dart:convert';
 import 'dart:io' as dart_io;
+import 'dart:math' as math;
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_store/src/core/services/api_service.dart';
 import 'package:smart_store/src/core/services/data_repository.dart';
 import 'package:smart_store/src/core/services/branch_service.dart';
 import 'package:smart_store/src/core/services/export_service.dart';
+import 'package:smart_store/src/core/services/store_profile_service.dart';
 import 'package:smart_store/src/presentation/themes/app_theme.dart';
 import 'package:smart_store/src/core/utils/category_utils.dart';
 import 'package:smart_store/src/core/utils/csv_helper.dart';
-import 'package:smart_store/src/presentation/common/inventory_filter_bar.dart';
+import 'package:smart_store/src/core/utils/low_stock_utils.dart';
 import 'package:smart_store/src/presentation/screens/inventory/widgets/inventory_item_form.dart';
 import 'package:smart_store/src/presentation/screens/inventory/widgets/bulk_update_sheet.dart';
 import 'package:smart_store/src/presentation/screens/inventory/widgets/bulk_add_sheet.dart';
@@ -34,21 +35,61 @@ class _InventoryScreenState extends State<InventoryScreen> {
   List<dynamic> _filteredItems = [];
   List<dynamic> _categories = [];
   bool _isLoading = true;
+  bool _isSyncingFromRepo = false;
   double _threshold = 10.0;
 
   // UI State
   bool _isListView = true;
   String _searchQuery = '';
   String _selectedCategory = 'All Collections';
+  String _selectedStockStatus = 'All Stock';
   String _selectedSort = 'A to Z';
   late bool _showLowStockOnly;
   bool _lowStockAlertEnabled = true;
+  String? _openDropdownId;
   final TextEditingController _searchController = TextEditingController();
+  final GlobalKey _filterRowKey = GlobalKey();
+  final GlobalKey _categoryFieldKey = GlobalKey();
+  final GlobalKey _statusFieldKey = GlobalKey();
+  final GlobalKey _sortFieldKey = GlobalKey();
 
-  // Selection State
+  static const List<String> _stockStatusOptions = [
+    'All Stock',
+    'In Stock',
+    'Low Stock',
+    'Out of Stock',
+  ];
+
+  static const List<String> _sortOptions = [
+    'A to Z',
+    'Stock: Low to High',
+    'Stock: High to Low',
+    'Price: Low to High',
+    'Price: High to Low',
+  ];
+
   // Selection State
   bool _isSelectionMode = false;
   final Set<String> _selectedIds = {};
+
+  bool get _hasActiveFilters {
+    return _searchQuery.trim().isNotEmpty ||
+        _selectedCategory != 'All Collections' ||
+        _selectedStockStatus != 'All Stock' ||
+        _selectedSort != 'A to Z';
+  }
+
+  void _resetAllFilters() {
+    _searchController.clear();
+    setState(() {
+      _searchQuery = '';
+      _selectedCategory = 'All Collections';
+      _selectedStockStatus = 'All Stock';
+      _showLowStockOnly = false;
+      _selectedSort = 'A to Z';
+      _applyFilters();
+    });
+  }
 
   List<InventoryDisplayRow> get _displayRows {
     if (_isLoading) {
@@ -73,6 +114,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     for (var item in _filteredItems) {
       final rawVars = (item['variants'] as List?) ?? [];
       final bool hasVars = item['hasVariants'] == true || rawVars.isNotEmpty;
+      final itemThreshold = LowStockUtils.effectiveThreshold(item, _threshold);
 
       if (hasVars && rawVars.isNotEmpty) {
         final variants = rawVars
@@ -81,6 +123,19 @@ class _InventoryScreenState extends State<InventoryScreen> {
             )
             .toList();
         for (var varObj in variants) {
+          if (_selectedStockStatus == 'Low Stock' &&
+              !LowStockUtils.isVariantLowStock(varObj, itemThreshold)) {
+            continue;
+          }
+          if (_selectedStockStatus == 'Out of Stock' &&
+              !varObj.sizes.any((sz) => sz.stock <= 0) &&
+              varObj.totalStock > 0) {
+            continue;
+          }
+          if (_selectedStockStatus == 'In Stock' &&
+              !varObj.sizes.any((sz) => sz.stock > 0)) {
+            continue;
+          }
           list.add(InventoryDisplayRow(item: item, variant: varObj));
         }
       } else {
@@ -94,10 +149,21 @@ class _InventoryScreenState extends State<InventoryScreen> {
   void initState() {
     super.initState();
     _showLowStockOnly = widget.showLowStockOnly;
+    _selectedStockStatus = _showLowStockOnly ? 'Low Stock' : 'All Stock';
     _loadSettings();
     _loadData();
     BranchService().addListener(_onBranchChanged);
     DataRepository().addListener(_onDataRepositoryChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant InventoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.showLowStockOnly != oldWidget.showLowStockOnly) {
+      _showLowStockOnly = widget.showLowStockOnly;
+      _selectedStockStatus = _showLowStockOnly ? 'Low Stock' : 'All Stock';
+      _applyFilters();
+    }
   }
 
   void _onBranchChanged() {
@@ -106,15 +172,27 @@ class _InventoryScreenState extends State<InventoryScreen> {
     }
   }
 
-  void _onDataRepositoryChanged() {
-    if (mounted) {
-      _loadSettings();
-      final cachedItems = DataRepository().getCachedInventory(BranchService().currentBranch);
-      if (cachedItems != null && cachedItems.isNotEmpty) {
-        setState(() {
-          _allItems = List<dynamic>.from(cachedItems);
-          _applyFilters();
-        });
+  Future<void> _onDataRepositoryChanged() async {
+    if (!mounted) return;
+    _loadSettings();
+    final cachedItems = DataRepository().getCachedInventory(
+      BranchService().currentBranch,
+    );
+    if (cachedItems != null) {
+      setState(() {
+        _allItems = List<dynamic>.from(cachedItems);
+        _applyFilters();
+        _isLoading = false;
+      });
+      return;
+    }
+
+    if (!_isSyncingFromRepo) {
+      _isSyncingFromRepo = true;
+      try {
+        await _loadData();
+      } finally {
+        _isSyncingFromRepo = false;
       }
     }
   }
@@ -128,11 +206,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   Future<void> _loadSettings() async {
-    final prefs = await SharedPreferences.getInstance();
+    final config = await DataRepository().getEffectiveLowStockConfig();
     if (!mounted) return;
     setState(() {
-      _threshold = prefs.getDouble('low_stock_threshold') ?? 10.0;
-      _lowStockAlertEnabled = prefs.getBool('low_stock_alert_enabled') ?? true;
+      _threshold = config.threshold;
+      _lowStockAlertEnabled = config.alertEnabled;
       _applyFilters();
     });
   }
@@ -147,7 +225,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     final cachedItems = DataRepository().getCachedInventory(currentBranch);
     final cachedCats = DataRepository().getCachedCategories();
 
-    if (!forceRefresh && cachedItems != null && cachedItems.isNotEmpty) {
+    if (!forceRefresh && cachedItems != null) {
       _allItems = List<dynamic>.from(cachedItems);
       _categories = cachedCats ?? [];
       _applyFilters();
@@ -161,6 +239,14 @@ class _InventoryScreenState extends State<InventoryScreen> {
         DataRepository().getInventory(
           branch: currentBranch,
           forceRefresh: forceRefresh,
+          onBackgroundRefreshed: (fresh) {
+            if (!mounted) return;
+            setState(() {
+              _allItems = List<dynamic>.from(fresh);
+              _applyFilters();
+              _isLoading = false;
+            });
+          },
         ),
         DataRepository().getCategories(),
       ]);
@@ -184,25 +270,70 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   void _applyFilters() {
     setState(() {
+      final query = _searchQuery.trim().toLowerCase();
       _filteredItems = _allItems.where((item) {
-        final stock = int.tryParse(item['stock']?.toString() ?? '0') ?? 0;
-        final effectiveThreshold =
-            double.tryParse(
-              item['lowStockThreshold']?.toString() ??
-                  item['minStockThreshold']?.toString() ??
-                  '',
-            ) ??
-            _threshold;
+        final rawVars = (item['variants'] as List?) ?? [];
+        final bool hasVars = item['hasVariants'] == true || rawVars.isNotEmpty;
 
-        if (_showLowStockOnly) {
-          if (!_lowStockAlertEnabled || stock > effectiveThreshold) return false;
+        if (_selectedStockStatus == 'Low Stock' || _showLowStockOnly) {
+          if (!_lowStockAlertEnabled ||
+              !LowStockUtils.isItemLowStock(item, _threshold)) {
+            return false;
+          }
+        } else if (_selectedStockStatus == 'Out of Stock') {
+          if (hasVars && rawVars.isNotEmpty) {
+            final anyOut = rawVars.any((v) {
+              final varObj = ItemVariant.fromJson(
+                Map<String, dynamic>.from(v as Map),
+              );
+              return varObj.sizes.any((sz) => sz.stock <= 0) ||
+                  varObj.totalStock <= 0;
+            });
+            if (!anyOut) return false;
+          } else {
+            final stock = (item['stock'] as num?)?.toInt() ?? 0;
+            if (stock > 0) return false;
+          }
+        } else if (_selectedStockStatus == 'In Stock') {
+          if (hasVars && rawVars.isNotEmpty) {
+            final anyIn = rawVars.any((v) {
+              final varObj = ItemVariant.fromJson(
+                Map<String, dynamic>.from(v as Map),
+              );
+              return varObj.sizes.any((sz) => sz.stock > 0);
+            });
+            if (!anyIn) return false;
+          } else {
+            final stock = (item['stock'] as num?)?.toInt() ?? 0;
+            if (stock <= 0) return false;
+          }
         }
 
         final name = (item['name'] ?? '').toString().toLowerCase();
         final category = (item['category'] ?? 'Uncategorized').toString();
         final prime = (item['primeCategory'] ?? 'No Prime').toString();
+        final barcode = (item['barcode'] ?? '').toString().toLowerCase();
 
-        final matchesSearch = name.contains(_searchQuery.toLowerCase());
+        bool matchesSearch = query.isEmpty ||
+            name.contains(query) ||
+            category.toLowerCase().contains(query) ||
+            prime.toLowerCase().contains(query) ||
+            barcode.contains(query);
+
+        if (!matchesSearch && hasVars && rawVars.isNotEmpty) {
+          matchesSearch = rawVars.any((v) {
+            final map = v is Map ? v : const {};
+            final color = (map['color'] ?? '').toString().toLowerCase();
+            final sizes = (map['sizes'] as List?) ?? const [];
+            if (color.contains(query)) return true;
+            return sizes.any((s) {
+              if (s is! Map) return false;
+              final sBarcode = (s['barcode'] ?? '').toString().toLowerCase();
+              final sSize = (s['size'] ?? '').toString().toLowerCase();
+              return sBarcode.contains(query) || sSize.contains(query);
+            });
+          });
+        }
 
         if (_selectedCategory == 'All Collections') {
           return matchesSearch;
@@ -556,7 +687,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
               ),
             ],
-            subject: 'Smart Store Inventory Export',
+            subject: '${StoreProfileService().displayName} Inventory Export',
           ),
         );
       }
@@ -649,7 +780,10 @@ class _InventoryScreenState extends State<InventoryScreen> {
       crossAxisCount = 3;
     }
 
+    final rows = _displayRows;
+
     return Scaffold(
+      backgroundColor: AppTheme.background,
       appBar: _isSelectionMode
           ? _buildSelectionAppBar()
           : _buildNormalAppBar(),
@@ -657,91 +791,48 @@ class _InventoryScreenState extends State<InventoryScreen> {
         top: false,
         bottom: false,
         child: Skeletonizer(
-        enabled: _isLoading,
-        containersColor: AppTheme.outline,
-        effect: ShimmerEffect(
-          baseColor: AppTheme.surfaceContainerHighest,
-          highlightColor: AppTheme.surfaceContainer,
-        ),
-        child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          enabled: _isLoading,
+          containersColor: AppTheme.outline,
+          effect: ShimmerEffect(
+            baseColor: AppTheme.surfaceContainerHighest,
+            highlightColor: AppTheme.surfaceContainer,
+          ),
+          child: RefreshIndicator(
+            onRefresh: () => _loadData(forceRefresh: true),
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        TextButton.icon(
-                          onPressed: () =>
-                              context.push('/inventory/categories'),
-                          icon: const Icon(Icons.category_outlined,
-                              size: 18),
-                          label: Text(
-                            'PRIME CATEGORIES',
-                            style: GoogleFonts.inter(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 1.0,
-                            ),
-                          ),
-                          style: TextButton.styleFrom(
-                            foregroundColor: AppTheme.secondary,
-                            padding: EdgeInsets.zero,
-                            minimumSize: const Size(0, 0),
-                            tapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                          ),
-                        ),
+                        _buildQuickFilterStrip(),
+                        const SizedBox(height: 18),
+                        _buildSectionHeader(rows.length),
+                        const SizedBox(height: 10),
+                        if (!_isLoading && rows.isEmpty)
+                          _buildEmptyState()
+                        else if (_isListView && rows.isNotEmpty)
+                          _buildListTableHeader(),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                    _buildSearchAndFilter(),
-                    if (_showLowStockOnly) ...[
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Chip(
-                            label: const Text('Low Stock Alerts Only'),
-                            backgroundColor: AppTheme.errorContainer,
-                            labelStyle: const TextStyle(
-                              color: AppTheme.error,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                            deleteIcon: const Icon(
-                              Icons.close,
-                              size: 16,
-                              color: AppTheme.error,
-                            ),
-                            onDeleted: () {
-                              setState(() {
-                                _showLowStockOnly = false;
-                                _applyFilters();
-                              });
-                            },
-                          ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 32),
-                  ],
+                  ),
                 ),
-              ),
+                if (rows.isNotEmpty)
+                  SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: 16.0),
+                    sliver: _isListView
+                        ? _buildSliverList(rows)
+                        : _buildSliverGrid(crossAxisCount, rows),
+                  ),
+                const SliverToBoxAdapter(child: SizedBox(height: 100)),
+              ],
             ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 24.0),
-              sliver: _isListView
-                  ? _buildSliverList()
-                  : _buildSliverGrid(crossAxisCount),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 100)),
-          ],
+          ),
         ),
       ),
-    ),
       floatingActionButton: _isSelectionMode
           ? null
           : FloatingActionButton.extended(
@@ -794,17 +885,19 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
   }
 
-  Widget _buildSliverGrid(int crossAxisCount) {
+  Widget _buildSliverGrid(
+    int crossAxisCount,
+    List<InventoryDisplayRow> rows,
+  ) {
     double aspectRatio = 0.65;
     if (crossAxisCount >= 4) aspectRatio = 0.72;
 
-    final rows = _displayRows;
     return SliverGrid(
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
         childAspectRatio: aspectRatio,
-        mainAxisSpacing: 16,
-        crossAxisSpacing: 16,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
       ),
       delegate: SliverChildBuilderDelegate((context, index) {
         if (!_isLoading && index == rows.length) return _buildAddPlaceholder();
@@ -820,6 +913,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
           variant: displayRow.variant,
           lowStockThreshold: _threshold,
           lowStockAlertEnabled: _lowStockAlertEnabled,
+          preferLowStockSize: _showLowStockOnly,
           isSelected: _selectedIds.contains(itemId),
           isSelectionMode: _isSelectionMode,
           onTap: () {
@@ -835,13 +929,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
   }
 
-  Widget _buildSliverList() {
-    final rows = _displayRows;
+  Widget _buildSliverList(List<InventoryDisplayRow> rows) {
     return SliverList(
       delegate: SliverChildBuilderDelegate((context, index) {
         if (!_isLoading && index == rows.length) {
           return Padding(
-            padding: const EdgeInsets.only(top: 16),
+            padding: const EdgeInsets.only(top: 14),
             child: _buildAddPlaceholder(),
           );
         }
@@ -857,8 +950,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
           variant: displayRow.variant,
           lowStockThreshold: _threshold,
           lowStockAlertEnabled: _lowStockAlertEnabled,
+          preferLowStockSize: _showLowStockOnly,
           isSelected: _selectedIds.contains(itemId),
           isSelectionMode: _isSelectionMode,
+          groupedInTable: true,
+          isLast: index == rows.length - 1,
           onTap: () {
             if (_isSelectionMode) {
               _toggleSelection(itemId);
@@ -876,31 +972,702 @@ class _InventoryScreenState extends State<InventoryScreen> {
     _showItemForm(context: context);
   }
 
-  Widget _buildSearchAndFilter() {
-    return InventoryFilterBar(
-      searchController: _searchController,
-      searchQuery: _searchQuery,
-      selectedCategory: _selectedCategory,
-      selectedSort: _selectedSort,
-      categories: _categories,
-      onSearchChanged: (value) {
-        setState(() {
-          _searchQuery = value;
-          _applyFilters();
-        });
+  Widget _buildQuickFilterStrip() {
+    dynamic activePrime;
+    dynamic activeCatL2;
+    dynamic activeCatL3;
+
+    for (final p in _categories) {
+      final pName = p['name'].toString();
+      if (pName == _selectedCategory) {
+        activePrime = p;
+        break;
+      }
+      final subsL2 = (p['subcategories'] as List?) ?? const [];
+      for (final c2 in subsL2) {
+        final c2Name = (c2 is Map ? c2['name'] : c2).toString();
+        if (c2Name == _selectedCategory) {
+          activePrime = p;
+          activeCatL2 = c2;
+          break;
+        }
+        if (c2 is Map) {
+          final subsL3 = (c2['subcategories'] as List?) ?? const [];
+          for (final c3 in subsL3) {
+            if (c3.toString() == _selectedCategory) {
+              activePrime = p;
+              activeCatL2 = c2;
+              activeCatL3 = c3;
+              break;
+            }
+          }
+        }
+        if (activeCatL2 != null) break;
+      }
+      if (activePrime != null) break;
+    }
+
+    final primeOptions = <String>[
+      'All Collections',
+      ..._categories.map((c) => c['name'].toString()),
+    ];
+    final l2Options = activePrime != null
+        ? ((activePrime['subcategories'] as List?) ?? const [])
+              .map((e) => (e is Map ? e['name'] : e).toString())
+              .toList()
+        : const <String>[];
+    final l3Options = activeCatL2 is Map
+        ? ((activeCatL2['subcategories'] as List?) ?? const [])
+              .map((e) => e.toString())
+              .toList()
+        : const <String>[];
+
+    final categoryLabel = _selectedCategory == 'All Collections'
+        ? 'All Items'
+        : _selectedCategory;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          key: _filterRowKey,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _buildLabeledDropdown(
+                fieldKey: _categoryFieldKey,
+                label: 'Category',
+                valueText: categoryLabel,
+                isOpen: _openDropdownId == 'category',
+                onTap: () => _openHorizontalDropdown(
+                  dropdownId: 'category',
+                  fieldKey: _categoryFieldKey,
+                  title: 'Category',
+                  currentValue: activePrime != null
+                      ? activePrime['name'].toString()
+                      : _selectedCategory,
+                  options: primeOptions,
+                  labelBuilder: (val) =>
+                      val == 'All Collections' ? 'All Collections' : val,
+                  iconBuilder: (val) => val == 'All Collections'
+                      ? Icons.apps_rounded
+                      : Icons.category_outlined,
+                  iconColorBuilder: (_) => AppTheme.categoryBadgeText,
+                  onSelected: (val) {
+                    if (val == _selectedCategory) return;
+                    setState(() {
+                      _selectedCategory = val;
+                      _applyFilters();
+                    });
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildLabeledDropdown(
+                fieldKey: _statusFieldKey,
+                label: 'Stock Status',
+                valueText: _selectedStockStatus,
+                isOpen: _openDropdownId == 'status',
+                onTap: () => _openHorizontalDropdown(
+                  dropdownId: 'status',
+                  fieldKey: _statusFieldKey,
+                  title: 'Stock Status',
+                  currentValue: _selectedStockStatus,
+                  options: _stockStatusOptions,
+                  labelBuilder: (val) => val,
+                  iconBuilder: _stockStatusIcon,
+                  iconColorBuilder: _stockStatusIconColor,
+                  onSelected: (val) {
+                    if (val == _selectedStockStatus) return;
+                    setState(() {
+                      _selectedStockStatus = val;
+                      _showLowStockOnly = val == 'Low Stock';
+                      _applyFilters();
+                    });
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildLabeledDropdown(
+                fieldKey: _sortFieldKey,
+                label: 'Sort By',
+                valueText: _selectedSort,
+                isOpen: _openDropdownId == 'sort',
+                onTap: () => _openHorizontalDropdown(
+                  dropdownId: 'sort',
+                  fieldKey: _sortFieldKey,
+                  title: 'Sort By',
+                  currentValue: _selectedSort,
+                  options: _sortOptions,
+                  labelBuilder: (val) => val,
+                  iconBuilder: (_) => Icons.sort_rounded,
+                  iconColorBuilder: (_) => AppTheme.primary,
+                  onSelected: (val) {
+                    if (val == _selectedSort) return;
+                    setState(() {
+                      _selectedSort = val;
+                      _applyFilters();
+                    });
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (l2Options.isNotEmpty || l3Options.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
+              children: [
+                if (activePrime != null)
+                  _buildSubFilterChip(
+                    label: 'All ${activePrime['name']}',
+                    selected: _selectedCategory == activePrime['name'].toString(),
+                    onTap: () => setState(() {
+                      _selectedCategory = activePrime['name'].toString();
+                      _applyFilters();
+                    }),
+                  ),
+                for (final sub in l2Options) ...[
+                  const SizedBox(width: 6),
+                  _buildSubFilterChip(
+                    label: sub,
+                    selected:
+                        _selectedCategory == sub ||
+                        (activeCatL2 is Map &&
+                            activeCatL2['name'].toString() == sub),
+                    onTap: () => setState(() {
+                      _selectedCategory = sub;
+                      _applyFilters();
+                    }),
+                  ),
+                ],
+                for (final sub3 in l3Options) ...[
+                  const SizedBox(width: 6),
+                  _buildSubFilterChip(
+                    label: sub3,
+                    selected:
+                        _selectedCategory == sub3 ||
+                        activeCatL3?.toString() == sub3,
+                    onTap: () => setState(() {
+                      _selectedCategory = sub3;
+                      _applyFilters();
+                    }),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _searchController,
+                onChanged: (value) {
+                  setState(() {
+                    _searchQuery = value;
+                    _applyFilters();
+                  });
+                },
+                decoration: InputDecoration(
+                  hintText: 'Search item name, category, barcode, or color...',
+                  hintStyle: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    color: AppTheme.onSurfaceVariant,
+                  ),
+                  prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 17),
+                          tooltip: 'Clear Search',
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {
+                              _searchQuery = '';
+                              _applyFilters();
+                            });
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: Colors.white,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(
+                      color: AppTheme.outlineVariant,
+                    ),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(
+                      color: AppTheme.outlineVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (_hasActiveFilters) ...[
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: _resetAllFilters,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTheme.secondary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 10,
+                  ),
+                ),
+                child: Text(
+                  'Reset',
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSubFilterChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 34),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? AppTheme.primary : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? AppTheme.primary : AppTheme.outlineVariant,
+          ),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: selected ? Colors.white : AppTheme.primary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  IconData _stockStatusIcon(String status) {
+    switch (status) {
+      case 'In Stock':
+        return Icons.check_circle_outline_rounded;
+      case 'Low Stock':
+        return Icons.warning_amber_rounded;
+      case 'Out of Stock':
+        return Icons.remove_circle_outline_rounded;
+      default:
+        return Icons.apps_rounded;
+    }
+  }
+
+  Color _stockStatusIconColor(String status) {
+    switch (status) {
+      case 'In Stock':
+        return const Color(0xFF15803D);
+      case 'Low Stock':
+        return AppTheme.secondary;
+      case 'Out of Stock':
+        return AppTheme.error;
+      default:
+        return AppTheme.primary;
+    }
+  }
+
+  Future<void> _openHorizontalDropdown({
+    required String dropdownId,
+    required GlobalKey fieldKey,
+    required String title,
+    required String currentValue,
+    required List<String> options,
+    required String Function(String) labelBuilder,
+    required IconData Function(String) iconBuilder,
+    required Color Function(String) iconColorBuilder,
+    required ValueChanged<String> onSelected,
+  }) async {
+    final fieldCtx = fieldKey.currentContext;
+    if (fieldCtx == null) return;
+    final fieldBox = fieldCtx.findRenderObject() as RenderBox?;
+    if (fieldBox == null || !fieldBox.hasSize) return;
+
+    final screenSize = MediaQuery.of(context).size;
+    final fieldOrigin = fieldBox.localToGlobal(Offset.zero);
+    final stripBox =
+        _filterRowKey.currentContext?.findRenderObject() as RenderBox?;
+    final stripLeft = stripBox != null
+        ? stripBox.localToGlobal(Offset.zero).dx
+        : 16.0;
+    final stripWidth = stripBox != null
+        ? stripBox.size.width
+        : (screenSize.width - 32.0);
+    final panelWidth = math.min(stripWidth, 640.0);
+    final desiredLeft = fieldOrigin.dx;
+    final maxLeft = math.max(stripLeft, stripLeft + stripWidth - panelWidth);
+    final panelLeft = desiredLeft.clamp(stripLeft, maxLeft);
+    final panelTop = math.min(
+      fieldOrigin.dy + fieldBox.size.height + 6,
+      screenSize.height - 240,
+    );
+
+    setState(() => _openDropdownId = dropdownId);
+
+    final picked = await showGeneralDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close $title options',
+      barrierColor: Colors.black.withValues(alpha: 0.12),
+      transitionDuration: const Duration(milliseconds: 140),
+      pageBuilder: (dialogCtx, animation, secondaryAnimation) {
+        return Stack(
+          children: [
+            Positioned(
+              left: panelLeft,
+              top: panelTop,
+              width: panelWidth,
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppTheme.outlineVariant),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.10),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: screenSize.height * 0.42,
+                    ),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: options.map((option) {
+                              final selected = option == currentValue;
+                              return InkWell(
+                                onTap: () =>
+                                    Navigator.of(dialogCtx).pop(option),
+                                borderRadius: BorderRadius.circular(24),
+                                child: Container(
+                                  constraints: const BoxConstraints(
+                                    minHeight: 36,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? AppTheme.primary
+                                        : AppTheme.surfaceContainerLow,
+                                    borderRadius: BorderRadius.circular(24),
+                                    border: Border.all(
+                                      color: selected
+                                          ? AppTheme.primary
+                                          : AppTheme.outlineVariant,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        iconBuilder(option),
+                                        size: 15,
+                                        color: selected
+                                            ? Colors.white
+                                            : iconColorBuilder(option),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        labelBuilder(option),
+                                        style: GoogleFonts.inter(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: selected
+                                              ? Colors.white
+                                              : AppTheme.primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
       },
-      onCategoryChanged: (value) {
-        setState(() {
-          _selectedCategory = value;
-          _applyFilters();
-        });
+      transitionBuilder: (ctx, animation, secondaryAnimation, child) {
+        return FadeTransition(opacity: animation, child: child);
       },
-      onSortChanged: (value) {
-        setState(() {
-          _selectedSort = value;
-          _applyFilters();
-        });
-      },
+    );
+
+    if (!mounted) return;
+    setState(() => _openDropdownId = null);
+    if (picked != null) {
+      onSelected(picked);
+    }
+  }
+
+  Widget _buildLabeledDropdown({
+    required GlobalKey fieldKey,
+    required String label,
+    required String valueText,
+    required bool isOpen,
+    required VoidCallback onTap,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 5),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.inter(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        InkWell(
+          key: fieldKey,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 42),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isOpen ? AppTheme.primary : AppTheme.outlineVariant,
+                width: isOpen ? 1.4 : 1.0,
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    valueText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  isOpen
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color: AppTheme.primary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSectionHeader(int recordCount) {
+    return Row(
+      children: [
+        const Icon(
+          Icons.format_list_bulleted_rounded,
+          size: 20,
+          color: AppTheme.primary,
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            'Inventory Items',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.outfit(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.primary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        TextButton.icon(
+          onPressed: () => context.push('/inventory/categories'),
+          icon: const Icon(Icons.category_outlined, size: 15),
+          label: Text(
+            'Categories',
+            style: GoogleFonts.inter(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          style: TextButton.styleFrom(
+            foregroundColor: AppTheme.secondary,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            minimumSize: const Size(0, 32),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
+        const Spacer(),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppTheme.outlineVariant),
+          ),
+          child: Text(
+            '$recordCount ${recordCount == 1 ? 'item' : 'items'}',
+            style: GoogleFonts.inter(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildListTableHeader() {
+    final headerStyle = GoogleFonts.inter(
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      color: AppTheme.primary,
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceContainerLow,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+        border: Border.all(color: AppTheme.outlineVariant),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text('Product & Variant', style: headerStyle),
+          ),
+          Text('Status & Stock', style: headerStyle),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 42),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.outlineVariant),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.inventory_2_outlined,
+            size: 54,
+            color: AppTheme.outline,
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'No inventory items found',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.outfit(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Try adjusting your search or filters, or add a new item to inventory.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: AppTheme.onSurfaceVariant,
+            ),
+          ),
+          if (_hasActiveFilters) ...[
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: _resetAllFilters,
+              icon: const Icon(Icons.filter_alt_off_outlined, size: 16),
+              label: const Text('Reset Filters'),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -954,45 +1721,50 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   Widget _buildAddPlaceholder() {
     return Container(
-      height: 150,
+      height: 120,
       decoration: BoxDecoration(
-        color: AppTheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppTheme.outline.withValues(alpha: 0.3),
-          width: 2,
-          style: BorderStyle.none,
-        ),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.outlineVariant),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           onTap: () => _showItemForm(),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 48,
-                height: 48,
-                decoration: const BoxDecoration(
-                  color: AppTheme.surfaceContainer,
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceContainerLow,
                   shape: BoxShape.circle,
+                  border: Border.all(color: AppTheme.outlineVariant),
                 ),
-                child: const Icon(Icons.add, size: 24, color: AppTheme.primary),
+                child: const Icon(Icons.add, size: 22, color: AppTheme.primary),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Text(
                 'New Item',
-                style: GoogleFonts.manrope(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+                style: GoogleFonts.outfit(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.primary,
                 ),
               ),
               Text(
                 'Register stock arrival',
                 style: GoogleFonts.inter(
-                  fontSize: 11,
+                  fontSize: 11.5,
                   color: AppTheme.onSurfaceVariant,
                 ),
               ),
@@ -1011,12 +1783,19 @@ class InventoryDisplayRow {
   InventoryDisplayRow({required this.item, this.variant});
 }
 
-void _showEnlargedImage(BuildContext context, Map<String, dynamic> item) {
-  final image = item['image'] ?? item['image_url'];
+void _showEnlargedImage(
+  BuildContext context,
+  Map<String, dynamic> item, {
+  String? imageUrl,
+  String? title,
+}) {
+  final image = (imageUrl != null && imageUrl.isNotEmpty)
+      ? imageUrl
+      : (item['image'] ?? item['image_url']);
   final String imgStr = image?.toString() ?? '';
   if (imgStr.isEmpty) return;
 
-  final String itemName = item['name']?.toString() ?? 'Item Image';
+  final String itemName = title ?? (item['name']?.toString() ?? 'Item Image');
 
   showDialog(
     context: context,
@@ -1104,8 +1883,11 @@ class VariantItemRowCard extends StatefulWidget {
   final ItemVariant? variant;
   final double lowStockThreshold;
   final bool lowStockAlertEnabled;
+  final bool preferLowStockSize;
   final bool isSelected;
   final bool isSelectionMode;
+  final bool groupedInTable;
+  final bool isLast;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback onEdit;
@@ -1117,8 +1899,11 @@ class VariantItemRowCard extends StatefulWidget {
     this.variant,
     this.lowStockThreshold = 10.0,
     this.lowStockAlertEnabled = true,
+    this.preferLowStockSize = false,
     this.isSelected = false,
     this.isSelectionMode = false,
+    this.groupedInTable = false,
+    this.isLast = false,
     this.onTap,
     this.onLongPress,
     required this.onEdit,
@@ -1132,33 +1917,53 @@ class VariantItemRowCard extends StatefulWidget {
 class _VariantItemRowCardState extends State<VariantItemRowCard> {
   late VariantSize? _selectedSize;
 
+  VariantSize? _pickInitialSize(ItemVariant? variant) {
+    if (variant == null || variant.sizes.isEmpty) return null;
+    if (widget.preferLowStockSize) {
+      final threshold = LowStockUtils.effectiveThreshold(
+        widget.item,
+        widget.lowStockThreshold,
+      );
+      for (final sz in variant.sizes) {
+        if (sz.stock <= threshold) return sz;
+      }
+    }
+    return variant.sizes.first;
+  }
+
   @override
   void initState() {
     super.initState();
-    if (widget.variant != null && widget.variant!.sizes.isNotEmpty) {
-      _selectedSize = widget.variant!.sizes.first;
-    } else {
-      _selectedSize = null;
-    }
+    _selectedSize = _pickInitialSize(widget.variant);
   }
 
   @override
   void didUpdateWidget(covariant VariantItemRowCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.variant != oldWidget.variant) {
-      if (widget.variant != null && widget.variant!.sizes.isNotEmpty) {
-        _selectedSize = widget.variant!.sizes.first;
-      } else {
-        _selectedSize = null;
-      }
+    if (widget.variant != oldWidget.variant ||
+        widget.preferLowStockSize != oldWidget.preferLowStockSize ||
+        widget.lowStockThreshold != oldWidget.lowStockThreshold ||
+        widget.lowStockAlertEnabled != oldWidget.lowStockAlertEnabled) {
+      _selectedSize = _pickInitialSize(widget.variant);
     }
   }
 
   Widget _buildImageContainer(Map<String, dynamic> item) {
-    final image = item['image'] ?? item['image_url'];
+    final variantImg = widget.variant?.imageUrl ?? '';
+    final image = variantImg.isNotEmpty ? variantImg : (item['image'] ?? item['image_url']);
     final String imgStr = image?.toString() ?? '';
+    final String title = widget.variant != null
+        ? '${item['name'] ?? 'Item'} (${widget.variant!.color})'
+        : (item['name']?.toString() ?? 'Item Image');
     return GestureDetector(
-      onTap: imgStr.isNotEmpty ? () => _showEnlargedImage(context, item) : null,
+      onTap: imgStr.isNotEmpty
+          ? () => _showEnlargedImage(
+                context,
+                item,
+                imageUrl: imgStr,
+                title: title,
+              )
+          : null,
       child: Container(
         width: 72,
         height: 72,
@@ -1306,55 +2111,102 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
       marginStr = '${marginVal.toStringAsFixed(0)}%';
     }
 
-    final double effectiveThreshold =
-        double.tryParse(
-          widget.item['lowStockThreshold']?.toString() ??
-              widget.item['minStockThreshold']?.toString() ??
-              '',
-        ) ??
-        widget.lowStockThreshold;
+    final double effectiveThreshold = LowStockUtils.effectiveThreshold(
+      widget.item,
+      widget.lowStockThreshold,
+    );
 
     final String statusLabel;
     final Color statusBgColor;
+    final Color statusFgColor;
+    final Color statusBorderColor;
 
     if (stock <= 0) {
       statusLabel = 'OUT OF STOCK';
-      statusBgColor = const Color.fromARGB(255, 204, 99, 99);
+      statusBgColor = const Color(0xFFFEE2E2);
+      statusFgColor = AppTheme.error;
+      statusBorderColor = const Color(0xFFFECACA);
     } else if (widget.lowStockAlertEnabled && stock <= effectiveThreshold) {
       statusLabel = 'LOW STOCK';
-      statusBgColor = const Color.fromARGB(255, 225, 201, 108);
+      statusBgColor = const Color(0xFFFEF3C7);
+      statusFgColor = const Color(0xFFB45309);
+      statusBorderColor = const Color(0xFFFDE68A);
     } else {
       statusLabel = 'IN STOCK';
-      statusBgColor = const Color.fromARGB(255, 122, 206, 126);
+      statusBgColor = const Color(0xFFDCFCE7);
+      statusFgColor = const Color(0xFF15803D);
+      statusBorderColor = const Color(0xFFBBF7D0);
     }
+
+    final BoxDecoration cardDecoration = widget.groupedInTable
+        ? BoxDecoration(
+            color: widget.isSelected
+                ? AppTheme.surfaceContainerLow
+                : Colors.white,
+            borderRadius: widget.isLast
+                ? const BorderRadius.vertical(bottom: Radius.circular(18))
+                : BorderRadius.zero,
+            border: Border(
+              left: BorderSide(
+                color: widget.isSelected
+                    ? AppTheme.primary
+                    : AppTheme.outlineVariant,
+                width: widget.isSelected ? 1.5 : 1.0,
+              ),
+              right: BorderSide(
+                color: widget.isSelected
+                    ? AppTheme.primary
+                    : AppTheme.outlineVariant,
+                width: widget.isSelected ? 1.5 : 1.0,
+              ),
+              bottom: BorderSide(
+                color: widget.isSelected
+                    ? AppTheme.primary
+                    : AppTheme.outlineVariant,
+                width: widget.isSelected ? 1.5 : 1.0,
+              ),
+            ),
+            boxShadow: widget.isLast
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.03),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ]
+                : null,
+          )
+        : BoxDecoration(
+            color: widget.isSelected
+                ? AppTheme.surfaceContainerLow
+                : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: widget.isSelected
+                  ? AppTheme.primary
+                  : AppTheme.outlineVariant,
+              width: widget.isSelected ? 1.5 : 1.0,
+            ),
+            boxShadow: widget.isSelected
+                ? null
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.03),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+          );
 
     return GestureDetector(
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: widget.isSelected
-              ? AppTheme.primary.withValues(alpha: 0.05)
-              : AppTheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: widget.isSelected
-                ? AppTheme.primary
-                : AppTheme.outlineVariant.withValues(alpha: 0.5),
-            width: widget.isSelected ? 1.5 : 1,
-          ),
-          boxShadow: widget.isSelected
-              ? null
-              : [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 10,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-        ),
+        margin: widget.groupedInTable
+            ? EdgeInsets.zero
+            : const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: cardDecoration,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1379,9 +2231,9 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                               children: [
                                 Text(
                                   parentName,
-                                  style: GoogleFonts.manrope(
+                                  style: GoogleFonts.outfit(
                                     fontSize: 15,
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w700,
                                     color: AppTheme.primary,
                                   ),
                                   maxLines: 1,
@@ -1390,19 +2242,22 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                                 if (color.isNotEmpty)
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
+                                      horizontal: 7,
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: AppTheme.primaryContainer,
-                                      borderRadius: BorderRadius.circular(6),
+                                      color: AppTheme.surfaceContainerLow,
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: AppTheme.outlineVariant,
+                                      ),
                                     ),
                                     child: Text(
                                       'Variant: $color',
                                       style: GoogleFonts.inter(
                                         fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppTheme.onPrimaryContainer,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.primary,
                                       ),
                                     ),
                                   ),
@@ -1412,19 +2267,20 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                           const SizedBox(width: 6),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2.5,
+                              horizontal: 8,
+                              vertical: 3,
                             ),
                             decoration: BoxDecoration(
                               color: statusBgColor,
-                              borderRadius: BorderRadius.circular(6),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: statusBorderColor),
                             ),
                             child: Text(
                               statusLabel,
                               style: GoogleFonts.inter(
                                 fontSize: 9.5,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                color: statusFgColor,
                               ),
                             ),
                           ),
@@ -1432,8 +2288,8 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                           PopupMenuButton<String>(
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(
-                              minWidth: 32,
-                              minHeight: 32,
+                              minWidth: 36,
+                              minHeight: 36,
                             ),
                             icon: const Icon(
                               Icons.more_vert,
@@ -1480,14 +2336,14 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                         ],
                       ),
                       if (category.isNotEmpty) ...[
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 2),
                         Text(
                           category,
                           style: GoogleFonts.inter(
                             fontSize: 11,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: AppTheme.categoryBadgeText,
-                            letterSpacing: 0.2,
+                            letterSpacing: 0.1,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1498,76 +2354,24 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                       Row(
                         children: [
                           if (sizes.isNotEmpty)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppTheme.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: AppTheme.outlineVariant,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    'Size: ',
-                                    style: GoogleFonts.inter(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppTheme.outline,
-                                    ),
-                                  ),
-                                  DropdownButtonHideUnderline(
-                                    child: DropdownButton<String>(
-                                      value: activeSize?.id,
-                                      icon: const Icon(
-                                        Icons.arrow_drop_down,
-                                        color: AppTheme.primary,
-                                        size: 18,
-                                      ),
-                                      isDense: true,
-                                      items: sizes.map((sz) {
-                                        return DropdownMenuItem<String>(
-                                          value: sz.id,
-                                          child: Text(
-                                            sz.size,
-                                            style: GoogleFonts.inter(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 11,
-                                              color: AppTheme.primary,
-                                            ),
-                                          ),
-                                        );
-                                      }).toList(),
-                                      onChanged: (newId) {
-                                        if (newId != null) {
-                                          setState(() {
-                                            _selectedSize = sizes.firstWhere(
-                                              (s) => s.id == newId,
-                                              orElse: () => sizes.first,
-                                            );
-                                          });
-                                        }
-                                      },
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            _SizeDropdownPill(
+                              sizes: sizes,
+                              activeSize: activeSize,
+                              fontSize: 11,
+                              onSelected: (selected) {
+                                setState(() => _selectedSize = selected);
+                              },
                             )
                           else if (widget.item['size'] != null &&
                               widget.item['size'].toString().isNotEmpty)
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
+                                horizontal: 8,
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
                                 color: AppTheme.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
                                   color: AppTheme.outlineVariant,
                                 ),
@@ -1575,8 +2379,8 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                               child: Text(
                                 'Size: ${widget.item['size']}',
                                 style: GoogleFonts.inter(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
                                   color: AppTheme.primary,
                                 ),
                               ),
@@ -1590,7 +2394,7 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                                 overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.jetBrainsMono(
                                   fontSize: 10,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w700,
                                   color: AppTheme.barcodeBadgeText,
                                 ),
                               ),
@@ -1603,13 +2407,14 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             // Metrics bar (Cost Rate, Margin, Stock, Retail Price)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: AppTheme.surfaceContainerLow.withValues(alpha: 0.6),
-                borderRadius: BorderRadius.circular(8),
+                color: AppTheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.outlineVariant),
               ),
               child: Row(
                 children: [
@@ -1621,18 +2426,18 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                         Text(
                           'COST',
                           style: GoogleFonts.inter(
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.outline,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.onSurfaceVariant,
                           ),
                         ),
                         const SizedBox(height: 1),
                         Text(
                           '₹${cost.toStringAsFixed(0)}',
-                          style: GoogleFonts.manrope(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.onSurface,
+                          style: GoogleFonts.outfit(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primary,
                           ),
                         ),
                       ],
@@ -1646,17 +2451,17 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                         Text(
                           'MARGIN',
                           style: GoogleFonts.inter(
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.outline,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.onSurfaceVariant,
                           ),
                         ),
                         const SizedBox(height: 1),
                         Text(
                           marginStr,
-                          style: GoogleFonts.manrope(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                          style: GoogleFonts.outfit(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
                             color: AppTheme.secondary,
                           ),
                         ),
@@ -1671,19 +2476,19 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                         Text(
                           'STOCK',
                           style: GoogleFonts.inter(
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.outline,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.onSurfaceVariant,
                           ),
                         ),
                         const SizedBox(height: 1),
                         Text(
                           '$stock units',
-                          style: GoogleFonts.manrope(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                          style: GoogleFonts.outfit(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
                             color: stock > 0
-                                ? AppTheme.onSurface
+                                ? AppTheme.primary
                                 : AppTheme.error,
                           ),
                         ),
@@ -1697,15 +2502,15 @@ class _VariantItemRowCardState extends State<VariantItemRowCard> {
                       Text(
                         'RETAIL PRICE',
                         style: GoogleFonts.inter(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.outline,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.onSurfaceVariant,
                         ),
                       ),
                       const SizedBox(height: 1),
                       Text(
                         '₹${retail.toStringAsFixed(2)}',
-                        style: GoogleFonts.manrope(
+                        style: GoogleFonts.outfit(
                           fontSize: 15,
                           fontWeight: FontWeight.w800,
                           color: AppTheme.primary,
@@ -1728,6 +2533,7 @@ class VariantItemGridCard extends StatefulWidget {
   final ItemVariant? variant;
   final double lowStockThreshold;
   final bool lowStockAlertEnabled;
+  final bool preferLowStockSize;
   final bool isSelected;
   final bool isSelectionMode;
   final VoidCallback? onTap;
@@ -1741,6 +2547,7 @@ class VariantItemGridCard extends StatefulWidget {
     this.variant,
     this.lowStockThreshold = 10.0,
     this.lowStockAlertEnabled = true,
+    this.preferLowStockSize = false,
     this.isSelected = false,
     this.isSelectionMode = false,
     this.onTap,
@@ -1756,33 +2563,53 @@ class VariantItemGridCard extends StatefulWidget {
 class _VariantItemGridCardState extends State<VariantItemGridCard> {
   late VariantSize? _selectedSize;
 
+  VariantSize? _pickInitialSize(ItemVariant? variant) {
+    if (variant == null || variant.sizes.isEmpty) return null;
+    if (widget.preferLowStockSize) {
+      final threshold = LowStockUtils.effectiveThreshold(
+        widget.item,
+        widget.lowStockThreshold,
+      );
+      for (final sz in variant.sizes) {
+        if (sz.stock <= threshold) return sz;
+      }
+    }
+    return variant.sizes.first;
+  }
+
   @override
   void initState() {
     super.initState();
-    if (widget.variant != null && widget.variant!.sizes.isNotEmpty) {
-      _selectedSize = widget.variant!.sizes.first;
-    } else {
-      _selectedSize = null;
-    }
+    _selectedSize = _pickInitialSize(widget.variant);
   }
 
   @override
   void didUpdateWidget(covariant VariantItemGridCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.variant != oldWidget.variant) {
-      if (widget.variant != null && widget.variant!.sizes.isNotEmpty) {
-        _selectedSize = widget.variant!.sizes.first;
-      } else {
-        _selectedSize = null;
-      }
+    if (widget.variant != oldWidget.variant ||
+        widget.preferLowStockSize != oldWidget.preferLowStockSize ||
+        widget.lowStockThreshold != oldWidget.lowStockThreshold ||
+        widget.lowStockAlertEnabled != oldWidget.lowStockAlertEnabled) {
+      _selectedSize = _pickInitialSize(widget.variant);
     }
   }
 
   Widget _buildGridBannerImage(Map<String, dynamic> item) {
-    final image = item['image'] ?? item['image_url'];
+    final variantImg = widget.variant?.imageUrl ?? '';
+    final image = variantImg.isNotEmpty ? variantImg : (item['image'] ?? item['image_url']);
     final String imgStr = image?.toString() ?? '';
+    final String title = widget.variant != null
+        ? '${item['name'] ?? 'Item'} (${widget.variant!.color})'
+        : (item['name']?.toString() ?? 'Item Image');
     return GestureDetector(
-      onTap: imgStr.isNotEmpty ? () => _showEnlargedImage(context, item) : null,
+      onTap: imgStr.isNotEmpty
+          ? () => _showEnlargedImage(
+                context,
+                item,
+                imageUrl: imgStr,
+                title: title,
+              )
+          : null,
       child: Container(
         decoration: const BoxDecoration(color: AppTheme.surfaceContainerLow),
         child: Stack(
@@ -1891,26 +2718,31 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
       barcode = widget.item['barcode']?.toString() ?? '';
     }
 
-    final double effectiveThreshold =
-        double.tryParse(
-          widget.item['lowStockThreshold']?.toString() ??
-              widget.item['minStockThreshold']?.toString() ??
-              '',
-        ) ??
-        widget.lowStockThreshold;
+    final double effectiveThreshold = LowStockUtils.effectiveThreshold(
+      widget.item,
+      widget.lowStockThreshold,
+    );
 
     final String statusLabel;
     final Color statusBgColor;
+    final Color statusFgColor;
+    final Color statusBorderColor;
 
     if (stock <= 0) {
       statusLabel = 'OUT OF STOCK';
-      statusBgColor = AppTheme.errorContainer;
+      statusBgColor = const Color(0xFFFEE2E2);
+      statusFgColor = AppTheme.error;
+      statusBorderColor = const Color(0xFFFECACA);
     } else if (widget.lowStockAlertEnabled && stock <= effectiveThreshold) {
       statusLabel = 'LOW STOCK';
-      statusBgColor = AppTheme.tertiaryContainer;
+      statusBgColor = const Color(0xFFFEF3C7);
+      statusFgColor = const Color(0xFFB45309);
+      statusBorderColor = const Color(0xFFFDE68A);
     } else {
       statusLabel = 'IN STOCK';
-      statusBgColor = const Color(0xFF2E7D32);
+      statusBgColor = const Color(0xFFDCFCE7);
+      statusFgColor = const Color(0xFF15803D);
+      statusBorderColor = const Color(0xFFBBF7D0);
     }
 
     return GestureDetector(
@@ -1919,15 +2751,22 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
       child: Container(
         decoration: BoxDecoration(
           color: widget.isSelected
-              ? AppTheme.primary.withValues(alpha: 0.05)
-              : AppTheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(16),
+              ? AppTheme.surfaceContainerLow
+              : Colors.white,
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: widget.isSelected
                 ? AppTheme.primary
-                : AppTheme.outlineVariant.withValues(alpha: 0.5),
-            width: widget.isSelected ? 2 : 1,
+                : AppTheme.outlineVariant,
+            width: widget.isSelected ? 1.8 : 1.0,
           ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.03),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
         clipBehavior: Clip.hardEdge,
         child: Column(
@@ -1964,18 +2803,19 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
-                        vertical: 4,
+                        vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: statusBgColor.withValues(alpha: 0.95),
-                        borderRadius: BorderRadius.circular(8),
+                        color: statusBgColor,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: statusBorderColor),
                       ),
                       child: Text(
                         statusLabel,
                         style: GoogleFonts.inter(
                           fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          color: statusFgColor,
                         ),
                       ),
                     ),
@@ -1993,10 +2833,10 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
                       Expanded(
                         child: Text(
                           parentName,
-                          style: GoogleFonts.manrope(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.onSurface,
+                          style: GoogleFonts.outfit(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primary,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -2006,19 +2846,20 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
                         const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
+                            horizontal: 7,
+                            vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: AppTheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(6),
+                            color: AppTheme.surfaceContainerLow,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: AppTheme.outlineVariant),
                           ),
                           child: Text(
                             color,
                             style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.onPrimaryContainer,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.primary,
                             ),
                           ),
                         ),
@@ -2026,14 +2867,14 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
                     ],
                   ),
                   if (category.isNotEmpty) ...[
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
                       category,
                       style: GoogleFonts.inter(
                         fontSize: 11,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: AppTheme.categoryBadgeText,
-                        letterSpacing: 0.2,
+                        letterSpacing: 0.1,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -2041,50 +2882,13 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
                   ],
                   const SizedBox(height: 6),
                   if (sizes.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppTheme.outlineVariant),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: activeSize?.id,
-                          isDense: true,
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.primary,
-                          ),
-                          items: sizes.map((sz) {
-                            return DropdownMenuItem<String>(
-                              value: sz.id,
-                              child: Text(
-                                'Size: ${sz.size}',
-                                style: GoogleFonts.inter(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppTheme.primary,
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                          onChanged: (newId) {
-                            if (newId != null) {
-                              setState(() {
-                                _selectedSize = sizes.firstWhere(
-                                  (s) => s.id == newId,
-                                  orElse: () => sizes.first,
-                                );
-                              });
-                            }
-                          },
-                        ),
-                      ),
+                    _SizeDropdownPill(
+                      sizes: sizes,
+                      activeSize: activeSize,
+                      fontSize: 11.5,
+                      onSelected: (selected) {
+                        setState(() => _selectedSize = selected);
+                      },
                     )
                   else if (widget.item['size'] != null &&
                       widget.item['size'].toString().isNotEmpty)
@@ -2095,14 +2899,14 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
                       ),
                       decoration: BoxDecoration(
                         color: AppTheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: AppTheme.outlineVariant),
                       ),
                       child: Text(
                         'Size: ${widget.item['size']}',
                         style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
                           color: AppTheme.primary,
                         ),
                       ),
@@ -2113,7 +2917,7 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
                       barcode,
                       style: GoogleFonts.jetBrainsMono(
                         fontSize: 10,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w700,
                         color: AppTheme.barcodeBadgeText,
                       ),
                       maxLines: 1,
@@ -2129,16 +2933,16 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
                         children: [
                           Text(
                             'C: ₹${cost.toStringAsFixed(0)}',
-                            style: GoogleFonts.manrope(
+                            style: GoogleFonts.inter(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
-                              color: AppTheme.outline,
+                              color: AppTheme.onSurfaceVariant,
                             ),
                           ),
                           Text(
                             'R: ₹${retail.toStringAsFixed(0)}',
-                            style: GoogleFonts.manrope(
-                              fontSize: 13,
+                            style: GoogleFonts.outfit(
+                              fontSize: 14,
                               fontWeight: FontWeight.w800,
                               color: AppTheme.primary,
                             ),
@@ -2152,18 +2956,18 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
                             'STOCK',
                             style: GoogleFonts.inter(
                               fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.outline,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.onSurfaceVariant,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             '$stock',
-                            style: GoogleFonts.manrope(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
+                            style: GoogleFonts.outfit(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14,
                               color: stock > 0
-                                  ? AppTheme.onSurface
+                                  ? AppTheme.primary
                                   : AppTheme.error,
                             ),
                           ),
@@ -2175,21 +2979,29 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      GestureDetector(
+                      InkWell(
                         onTap: widget.onEdit,
-                        child: const Icon(
-                          Icons.edit_outlined,
-                          size: 14,
-                          color: AppTheme.outline,
+                        borderRadius: BorderRadius.circular(8),
+                        child: const Padding(
+                          padding: EdgeInsets.all(4),
+                          child: Icon(
+                            Icons.edit_outlined,
+                            size: 16,
+                            color: AppTheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      GestureDetector(
+                      const SizedBox(width: 8),
+                      InkWell(
                         onTap: widget.onDelete,
-                        child: const Icon(
-                          Icons.delete_outline,
-                          size: 14,
-                          color: AppTheme.error,
+                        borderRadius: BorderRadius.circular(8),
+                        child: const Padding(
+                          padding: EdgeInsets.all(4),
+                          child: Icon(
+                            Icons.delete_outline,
+                            size: 16,
+                            color: AppTheme.error,
+                          ),
                         ),
                       ),
                     ],
@@ -2198,6 +3010,298 @@ class _VariantItemGridCardState extends State<VariantItemGridCard> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Anchored size selector that expands downward directly from the clicked pill.
+/// Shows the "Size: " prefix on the first row only; subsequent rows show the
+/// size value cleanly without repeating "Size".
+class _SizeDropdownPill extends StatefulWidget {
+  final List<VariantSize> sizes;
+  final VariantSize? activeSize;
+  final double fontSize;
+  final ValueChanged<VariantSize> onSelected;
+
+  const _SizeDropdownPill({
+    required this.sizes,
+    required this.activeSize,
+    required this.fontSize,
+    required this.onSelected,
+  });
+
+  @override
+  State<_SizeDropdownPill> createState() => _SizeDropdownPillState();
+}
+
+class _SizeDropdownPillState extends State<_SizeDropdownPill>
+    with SingleTickerProviderStateMixin {
+  final LayerLink _layerLink = LayerLink();
+  OverlayEntry? _overlayEntry;
+  late final AnimationController _animController;
+  late final Animation<double> _expandAnim;
+  bool _isOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+    );
+    _expandAnim = CurvedAnimation(
+      parent: _animController,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+  }
+
+  @override
+  void deactivate() {
+    _removeOverlayImmediate();
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _removeOverlayImmediate();
+    _animController.dispose();
+    super.dispose();
+  }
+
+  void _removeOverlayImmediate() {
+    _overlayEntry?.remove();
+    _overlayEntry = null;
+    _isOpen = false;
+  }
+
+  void _toggleMenu() {
+    if (_isOpen) {
+      _closeMenu();
+    } else {
+      _openMenu();
+    }
+  }
+
+  void _openMenu() {
+    final overlay = Overlay.maybeOf(context);
+    final renderBox = context.findRenderObject() as RenderBox?;
+    if (overlay == null || renderBox == null || !renderBox.hasSize) return;
+
+    final boxSize = renderBox.size;
+    final boxOffset = renderBox.localToGlobal(Offset.zero);
+    final media = MediaQuery.of(context);
+    final availableBelow =
+        media.size.height - (boxOffset.dy + boxSize.height) - media.padding.bottom - 12;
+    final availableAbove = boxOffset.dy - media.padding.top - 12;
+    final openUpward = availableBelow < 110 && availableAbove > availableBelow;
+    final maxMenuHeight = (openUpward ? availableAbove : availableBelow)
+        .clamp(80.0, 220.0);
+    final menuWidth = boxSize.width < 92 ? 92.0 : boxSize.width;
+    final desiredLeft = boxOffset.dx;
+    final clampedLeft = desiredLeft.clamp(
+      8.0,
+      (media.size.width - menuWidth - 8.0).clamp(8.0, double.infinity),
+    );
+    final dxOffset = clampedLeft - desiredLeft;
+
+    _overlayEntry = OverlayEntry(
+      builder: (overlayContext) {
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _closeMenu,
+              ),
+            ),
+            Positioned(
+              left: 0,
+              top: 0,
+              width: menuWidth,
+              child: CompositedTransformFollower(
+                link: _layerLink,
+                showWhenUnlinked: false,
+                targetAnchor:
+                    openUpward ? Alignment.topLeft : Alignment.bottomLeft,
+                followerAnchor:
+                    openUpward ? Alignment.bottomLeft : Alignment.topLeft,
+                offset: Offset(dxOffset, openUpward ? -4 : 4),
+                child: SizedBox(
+                  width: menuWidth,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: FadeTransition(
+                      opacity: _expandAnim,
+                      child: SizeTransition(
+                        sizeFactor: _expandAnim,
+                        alignment: openUpward
+                            ? Alignment.bottomLeft
+                            : Alignment.topLeft,
+                        child: Container(
+                          width: menuWidth,
+                          constraints: BoxConstraints(maxHeight: maxMenuHeight),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppTheme.outlineVariant),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.10),
+                                blurRadius: 16,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(11),
+                            child: ListView.builder(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              shrinkWrap: true,
+                              itemCount: widget.sizes.length,
+                              itemBuilder: (ctx, index) {
+                                final sz = widget.sizes[index];
+                                final isSelected =
+                                    sz.id == widget.activeSize?.id;
+                                return InkWell(
+                                  onTap: () {
+                                    widget.onSelected(sz);
+                                    _closeMenu();
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    color: isSelected
+                                        ? AppTheme.surfaceContainerLow
+                                        : Colors.transparent,
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: RichText(
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            text: TextSpan(
+                                              children: [
+                                                if (index == 0)
+                                                  TextSpan(
+                                                    text: 'Size: ',
+                                                    style: GoogleFonts.inter(
+                                                      fontSize:
+                                                          widget.fontSize - 0.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: AppTheme
+                                                          .onSurfaceVariant,
+                                                    ),
+                                                  ),
+                                                TextSpan(
+                                                  text: sz.size,
+                                                  style: GoogleFonts.inter(
+                                                    fontSize: widget.fontSize,
+                                                    fontWeight: isSelected
+                                                        ? FontWeight.w800
+                                                        : FontWeight.w600,
+                                                    color: AppTheme.primary,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        if (isSelected) ...[
+                                          const SizedBox(width: 4),
+                                          const Icon(
+                                            Icons.check_rounded,
+                                            size: 14,
+                                            color: AppTheme.primary,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    overlay.insert(_overlayEntry!);
+    setState(() => _isOpen = true);
+    _animController.forward(from: 0);
+  }
+
+  Future<void> _closeMenu() async {
+    if (!_isOpen || _overlayEntry == null) return;
+    setState(() => _isOpen = false);
+    await _animController.reverse();
+    _overlayEntry?.remove();
+    _overlayEntry = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeLabel = widget.activeSize?.size ?? widget.sizes.first.size;
+    return CompositedTransformTarget(
+      link: _layerLink,
+      child: InkWell(
+        onTap: _toggleMenu,
+        borderRadius: BorderRadius.circular(10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: _isOpen ? Colors.white : AppTheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: _isOpen ? AppTheme.primary : AppTheme.outlineVariant,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Size: ',
+                style: GoogleFonts.inter(
+                  fontSize: widget.fontSize - 0.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.onSurfaceVariant,
+                ),
+              ),
+              Text(
+                activeLabel,
+                style: GoogleFonts.inter(
+                  fontSize: widget.fontSize,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.primary,
+                ),
+              ),
+              const SizedBox(width: 2),
+              AnimatedRotation(
+                turns: _isOpen ? 0.5 : 0.0,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                child: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: AppTheme.primary,
+                  size: 16,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

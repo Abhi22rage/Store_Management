@@ -18,6 +18,25 @@ void downloadCSV({required String content, required String filename}) async {
   }
 }
 
+void downloadBinaryFile({
+  required List<int> bytes,
+  required String filename,
+  required String mimeType,
+}) async {
+  try {
+    final directory = await getApplicationDocumentsDirectory();
+    final filePath = '${directory.path}/$filename';
+    final file = File(filePath);
+    await file.writeAsBytes(bytes, flush: true);
+
+    final xFile = XFile(filePath, mimeType: mimeType);
+    await SharePlus.instance.share(ShareParams(files: [xFile], subject: filename));
+  } catch (e) {
+    debugPrint('Native binary download failed: $e');
+    throw Exception('Failed to export file: $e');
+  }
+}
+
 Future<String?> saveCSVToFile({required String content, required String filename}) async {
   try {
     final directory = await getApplicationDocumentsDirectory();

@@ -45,9 +45,9 @@ class BranchService extends ChangeNotifier {
   Future<void> setBranch(String branch, {bool persistToDb = true}) async {
     if (_currentBranch == branch) return;
     _currentBranch = branch;
-    await _persistBranch(branch, persistToDb: persistToDb);
-    DataRepository().invalidateAll();
     notifyListeners();
+    // Persist in background without delaying listeners
+    _persistBranch(branch, persistToDb: persistToDb);
   }
 
   Future<void> _persistBranch(String branch, {bool persistToDb = true}) async {

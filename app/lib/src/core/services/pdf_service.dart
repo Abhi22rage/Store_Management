@@ -1,17 +1,26 @@
 import 'dart:developer' as dev;
+import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
+import '../models/analytics_models.dart';
+import '../utils/pdf_title_helper.dart';
+import '../utils/sales_invoice_helper.dart';
 
 class PdfService {
   static Future<void> generateAndPrintInvoice(Map<String, dynamic> sale) async {
     try {
+      final invNo =
+          (sale['invoiceNumber'] ?? sale['invoice_number'] ?? 'INV').toString();
       final pdf = await _buildPdf(sale);
-      await Printing.layoutPdf(
-        onLayout: (PdfPageFormat format) async => pdf.save(),
-        name: 'Invoice_${sale['invoiceNumber']}.pdf',
+      await withPdfDocumentTitle(
+        SalesInvoiceHelper.safePdfBaseName(invNo),
+        () => Printing.layoutPdf(
+          onLayout: (PdfPageFormat format) async => pdf.save(),
+          name: SalesInvoiceHelper.safePdfFileName(invNo),
+        ),
       );
     } catch (e) {
       dev.log('Error generating PDF: $e');
@@ -23,7 +32,9 @@ class PdfService {
       final pdf = await _buildPdf(sale);
       await Printing.sharePdf(
         bytes: await pdf.save(),
-        filename: 'Invoice_${sale['invoiceNumber']}.pdf',
+        filename: SalesInvoiceHelper.safePdfFileName(
+          (sale['invoiceNumber'] ?? 'INV').toString(),
+        ),
       );
     } catch (e) {
       dev.log('Error sharing PDF: $e');
@@ -37,23 +48,24 @@ class PdfService {
   }
 
   static Future<pw.Document> _buildPdf(Map<String, dynamic> sale) async {
-    final pdf = pw.Document();
+    final invNo =
+        (sale['invoiceNumber'] ?? sale['invoice_number'] ?? 'INV').toString();
+    final pdf = pw.Document(
+      title: SalesInvoiceHelper.safePdfBaseName(invNo),
+    );
     final prefs = await SharedPreferences.getInstance();
 
     final storeName = prefs.getString('store_name') ?? 'Smart Store';
-    final storeAddress = prefs.getString('store_address') ?? 'Main Road, Sample City';
-    final storePhone = prefs.getString('store_phone') ?? '+91 9876543210';
-    final storeGSTIN = prefs.getString('store_gstin') ?? '27AAAAA0000A1Z5';
+    final storeAddress = (prefs.getString('store_address') ?? '').trim();
+    final storePhone = (prefs.getString('store_phone') ?? '').trim();
+    final storeGSTIN = (prefs.getString('store_gstin') ?? '').trim();
 
     final defaultSgstPct = prefs.getDouble('sgst_percent') ?? 0.0;
     final defaultCgstPct = prefs.getDouble('cgst_percent') ?? 0.0;
     final defaultIgstPct = prefs.getDouble('igst_percent') ?? 0.0;
 
     final items = (sale['items'] as List?) ?? [];
-    final date = DateTime.tryParse(sale['date']?.toString() ?? '') ?? 
-                 DateTime.tryParse(sale['createdAt']?.toString() ?? '') ?? 
-                 DateTime.now();
-                 
+    final date = SalesInvoiceHelper.parseSaleDateLocal(sale);
     final formattedDate = DateFormat('dd-MMM-yyyy HH:mm').format(date);
 
     pdf.addPage(
@@ -71,9 +83,12 @@ class PdfService {
                   children: [
                     pw.Text(storeName.toUpperCase(), style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold, color: PdfColors.blue900)),
                     pw.SizedBox(height: 2),
-                    pw.Text(storeAddress, style: const pw.TextStyle(fontSize: 10)),
-                    pw.Text('Phone: $storePhone', style: const pw.TextStyle(fontSize: 10)),
-                    pw.Text('GSTIN: $storeGSTIN', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
+                    if (storeAddress.isNotEmpty)
+                      pw.Text(storeAddress, style: const pw.TextStyle(fontSize: 10)),
+                    if (storePhone.isNotEmpty)
+                      pw.Text('Phone: $storePhone', style: const pw.TextStyle(fontSize: 10)),
+                    if (storeGSTIN.isNotEmpty)
+                      pw.Text('GSTIN: $storeGSTIN', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
                   ],
                 ),
                 pw.Column(
@@ -236,6 +251,213 @@ class PdfService {
           pw.Text(value, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: color)),
         ],
       ),
+    );
+  }
+
+  static Future<void> generateAndShareAnalyticsReportPdf({
+    required AnalyticsDashboardData dashboard,
+    required AnalyticsRankingsData rankings,
+    AnalyticsExtraViewsData? extraViews,
+    AnalyticsFilter? filter,
+    bool hideProfit = false,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final bytes = await buildAnalyticsReportPdfBytes(
+        dashboard: dashboard,
+        rankings: rankings,
+        extraViews: extraViews,
+        filter: filter,
+        hideProfit: hideProfit,
+        storeName: prefs.getString('store_name') ?? 'Smart Store',
+        storeAddress: prefs.getString('store_address') ?? '',
+      );
+      await Printing.sharePdf(
+        bytes: bytes,
+        filename: 'Sales_Analytics_${dashboard.dateRange.startDate}_to_${dashboard.dateRange.endDate}.pdf',
+      );
+    } catch (e) {
+      dev.log('Error sharing analytics PDF: $e');
+    }
+  }
+
+  static Future<void> generateAndPrintAnalyticsReportPdf({
+    required AnalyticsDashboardData dashboard,
+    required AnalyticsRankingsData rankings,
+    AnalyticsExtraViewsData? extraViews,
+    AnalyticsFilter? filter,
+    bool hideProfit = false,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final bytes = await buildAnalyticsReportPdfBytes(
+        dashboard: dashboard,
+        rankings: rankings,
+        extraViews: extraViews,
+        filter: filter,
+        hideProfit: hideProfit,
+        storeName: prefs.getString('store_name') ?? 'Smart Store',
+        storeAddress: prefs.getString('store_address') ?? '',
+      );
+      await Printing.layoutPdf(
+        onLayout: (_) async => bytes,
+        name: 'Sales_Analytics_${dashboard.dateRange.startDate}_to_${dashboard.dateRange.endDate}.pdf',
+      );
+    } catch (e) {
+      dev.log('Error printing analytics PDF: $e');
+    }
+  }
+
+  static Future<Uint8List> buildAnalyticsReportPdfBytes({
+    required AnalyticsDashboardData dashboard,
+    required AnalyticsRankingsData rankings,
+    AnalyticsExtraViewsData? extraViews,
+    AnalyticsFilter? filter,
+    bool hideProfit = false,
+    String storeName = 'Smart Store',
+    String storeAddress = '',
+  }) async {
+    final pdf = pw.Document();
+    final showProfit = dashboard.isPrivileged && !hideProfit;
+    final kpis = dashboard.kpis;
+    final filterParts = <String>[
+      if (filter?.branchName != null && filter!.branchName!.isNotEmpty)
+        'Branch: ${filter.branchName}',
+      if (filter?.categoryName != null && filter!.categoryName!.isNotEmpty)
+        'Category: ${filter.categoryName}',
+      if (filter?.paymentMethod != null && filter!.paymentMethod!.isNotEmpty)
+        'Payment: ${filter.paymentMethod}',
+      if (filter?.staffName != null && filter!.staffName!.isNotEmpty)
+        'Staff: ${filter.staffName}',
+    ];
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
+        build: (_) => [
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(storeName.toUpperCase(), style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: PdfColors.blue900)),
+                  if (storeAddress.isNotEmpty)
+                    pw.Text(storeAddress, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                ],
+              ),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  pw.Text('SALES ANALYTICS REPORT', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+                  pw.Text('${dashboard.dateRange.startDate} to ${dashboard.dateRange.endDate} (IST)', style: const pw.TextStyle(fontSize: 9)),
+                  pw.Text('Generated: ${DateFormat('dd-MMM-yyyy HH:mm').format(DateTime.now())}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+                ],
+              ),
+            ],
+          ),
+          if (filterParts.isNotEmpty) ...[
+            pw.SizedBox(height: 6),
+            pw.Text('Filters: ${filterParts.join(' | ')}', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+          ],
+          pw.SizedBox(height: 12),
+          pw.Divider(thickness: 0.6),
+          pw.SizedBox(height: 10),
+          pw.Text('KEY PERFORMANCE INDICATORS', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 6),
+          pw.Table(
+            border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+            children: [
+              _pdfHeaderRow(['Metric', 'Current Period', 'Previous Period', 'Change']),
+              _pdfDataRow(['Total Revenue', 'Rs. ${kpis.totalRevenue.toStringAsFixed(2)}', 'Rs. ${kpis.prevTotalRevenue.toStringAsFixed(2)}', '${kpis.revenueChangePct >= 0 ? '+' : ''}${kpis.revenueChangePct.toStringAsFixed(1)}%']),
+              _pdfDataRow(['Units Sold', '${kpis.unitsSold}', '${kpis.prevUnitsSold}', '${kpis.unitsChangePct >= 0 ? '+' : ''}${kpis.unitsChangePct.toStringAsFixed(1)}%']),
+              _pdfDataRow(['Orders', '${kpis.ordersCount}', '${kpis.prevOrdersCount}', '${kpis.ordersChangePct >= 0 ? '+' : ''}${kpis.ordersChangePct.toStringAsFixed(1)}%']),
+              _pdfDataRow(['Avg Order Value', 'Rs. ${kpis.avgOrderValue.toStringAsFixed(2)}', 'Rs. ${kpis.prevAvgOrderValue.toStringAsFixed(2)}', '${kpis.aovChangePct >= 0 ? '+' : ''}${kpis.aovChangePct.toStringAsFixed(1)}%']),
+              _pdfDataRow(['Items / Bill', kpis.itemsPerBill.toStringAsFixed(2), kpis.prevItemsPerBill.toStringAsFixed(2), '${kpis.ipbChangePct >= 0 ? '+' : ''}${kpis.ipbChangePct.toStringAsFixed(1)}%']),
+              if (showProfit && kpis.grossProfit != null)
+                _pdfDataRow([
+                  'Gross Profit & Margin',
+                  'Rs. ${kpis.grossProfit!.toStringAsFixed(2)} (${(kpis.profitMargin ?? 0).toStringAsFixed(1)}%)',
+                  'Rs. ${(kpis.prevGrossProfit ?? 0).toStringAsFixed(2)}',
+                  '${(kpis.profitChangePct ?? 0) >= 0 ? '+' : ''}${(kpis.profitChangePct ?? 0).toStringAsFixed(1)}%',
+                ]),
+            ],
+          ),
+          pw.SizedBox(height: 16),
+          pw.Text('RANKINGS (${rankings.level.toUpperCase()} BY ${rankings.sortBy.toUpperCase()})', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 6),
+          if (rankings.rankings.isEmpty)
+            pw.Text('No sales in this range.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700))
+          else
+            pw.Table(
+              border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+              children: [
+                _pdfHeaderRow([
+                  '#',
+                  'Name',
+                  'Details',
+                  'Units',
+                  'Revenue',
+                  if (showProfit) 'Profit',
+                  'Share',
+                ]),
+                ...rankings.rankings.take(30).map((r) => _pdfDataRow([
+                      '${r.rank}',
+                      r.name,
+                      r.subtitle,
+                      '${r.unitsSold}',
+                      'Rs. ${r.revenue.toStringAsFixed(0)}',
+                      if (showProfit) 'Rs. ${(r.profit ?? 0).toStringAsFixed(0)}',
+                      '${r.sharePct.toStringAsFixed(1)}%',
+                    ])),
+              ],
+            ),
+          if (extraViews != null && extraViews.categoryShare.isNotEmpty) ...[
+            pw.SizedBox(height: 16),
+            pw.Text('CATEGORY REVENUE SHARE', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 6),
+            pw.Table(
+              border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+              children: [
+                _pdfHeaderRow(['Category', 'Units', 'Revenue', 'Share']),
+                ...extraViews.categoryShare.map((c) => _pdfDataRow([
+                      c.categoryName,
+                      '${c.unitsSold}',
+                      'Rs. ${c.revenue.toStringAsFixed(0)}',
+                      '${c.sharePct.toStringAsFixed(1)}%',
+                    ])),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+
+    return pdf.save();
+  }
+
+  static pw.TableRow _pdfHeaderRow(List<String> cells) {
+    return pw.TableRow(
+      decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+      children: cells
+          .map((c) => pw.Padding(
+                padding: const pw.EdgeInsets.all(5),
+                child: pw.Text(c, style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
+              ))
+          .toList(),
+    );
+  }
+
+  static pw.TableRow _pdfDataRow(List<String> cells) {
+    return pw.TableRow(
+      children: cells
+          .map((c) => pw.Padding(
+                padding: const pw.EdgeInsets.all(5),
+                child: pw.Text(c, style: const pw.TextStyle(fontSize: 8.5)),
+              ))
+          .toList(),
     );
   }
 }

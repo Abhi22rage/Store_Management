@@ -3,6 +3,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:smart_store/src/presentation/themes/app_theme.dart';
 import 'package:smart_store/src/core/services/api_service.dart';
 import 'package:smart_store/src/core/services/branch_service.dart';
+import 'package:smart_store/src/core/services/data_repository.dart';
+import 'package:smart_store/src/core/models/item_variant_model.dart';
 import 'package:smart_store/src/presentation/common/success_popup.dart';
 
 class ManualStockUploadSheet extends StatefulWidget {
@@ -16,6 +18,7 @@ class ManualStockUploadSheet extends StatefulWidget {
 
 class _ManualStockUploadSheetState extends State<ManualStockUploadSheet> {
   final _apiService = ApiService();
+  final _repository = DataRepository();
 
   List<dynamic> _inventoryItems = [];
   bool _isLoadingInventory = true;
@@ -27,6 +30,14 @@ class _ManualStockUploadSheetState extends State<ManualStockUploadSheet> {
   @override
   void initState() {
     super.initState();
+
+    final branch = BranchService().currentBranch;
+    final cached = _repository.getCachedInventory(branch);
+    if (cached != null && cached.isNotEmpty) {
+      _inventoryItems = cached;
+      _isLoadingInventory = false;
+    }
+
     _loadInventory();
     _addRow(); // Start with one empty row
   }
@@ -34,7 +45,9 @@ class _ManualStockUploadSheetState extends State<ManualStockUploadSheet> {
   Future<void> _loadInventory() async {
     try {
       final branch = BranchService().currentBranch;
-      final items = await _apiService.getInventory(branch: branch);
+      final items = await _repository
+          .getInventory(branch: branch)
+          .timeout(const Duration(seconds: 6), onTimeout: () => _inventoryItems);
       if (mounted) {
         setState(() {
           _inventoryItems = items;
@@ -44,9 +57,6 @@ class _ManualStockUploadSheetState extends State<ManualStockUploadSheet> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoadingInventory = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not load inventory: $e')),
-        );
       }
     }
   }
@@ -311,6 +321,9 @@ class _StockUploadRow extends StatefulWidget {
 class _StockUploadRowState extends State<_StockUploadRow> {
   late TextEditingController _qtyController;
   late TextEditingController _costController;
+  List<ItemVariant> _variants = [];
+  ItemVariant? _selectedVariant;
+  VariantSize? _selectedSize;
 
   @override
   void initState() {
@@ -319,6 +332,50 @@ class _StockUploadRowState extends State<_StockUploadRow> {
     _costController = TextEditingController(
       text: widget.rowData['costPrice']?.toString() ?? '',
     );
+    if (widget.rowData['itemId'] != null) {
+      final Map<String, dynamic> inv = widget.inventoryItems.firstWhere(
+        (e) => e['id'] == widget.rowData['itemId'],
+        orElse: () => <String, dynamic>{},
+      );
+      if (inv.isNotEmpty) {
+        _variants = _getProductVariants(inv);
+        if (_variants.isNotEmpty) {
+          _selectedVariant = _variants.first;
+          if (_selectedVariant!.sizes.isNotEmpty) {
+            _selectedSize = _selectedVariant!.sizes.first;
+          }
+        }
+      }
+    }
+  }
+
+  List<ItemVariant> _getProductVariants(Map<String, dynamic> product) {
+    final rawVars = (product['variants'] as List?) ?? [];
+    if (rawVars.isNotEmpty) {
+      return rawVars
+          .map((v) => ItemVariant.fromJson(Map<String, dynamic>.from(v as Map)))
+          .toList();
+    }
+    if (product['items_size'] is List && (product['items_size'] as List).isNotEmpty) {
+      final relSizes = product['items_size'] as List;
+      final Map<String, List<VariantSize>> colorMap = {};
+      for (var s in relSizes) {
+        if (s is Map) {
+          final sMap = Map<String, dynamic>.from(s);
+          final rawColor = (sMap['variant_name'] ?? sMap['color'] ?? sMap['name'] ?? product['color'] ?? 'Standard').toString().trim();
+          final colorKey = rawColor.isNotEmpty ? rawColor : 'Standard';
+          colorMap.putIfAbsent(colorKey, () => []).add(VariantSize.fromJson(sMap));
+        }
+      }
+      return colorMap.entries.map((e) {
+        return ItemVariant(
+          id: '${product['id'] ?? '1'}_${e.key}',
+          color: e.key,
+          sizes: e.value,
+        );
+      }).toList();
+    }
+    return [];
   }
 
   @override
@@ -333,6 +390,13 @@ class _StockUploadRowState extends State<_StockUploadRow> {
     updated['quantity'] = int.tryParse(_qtyController.text) ?? 1;
     final cost = double.tryParse(_costController.text);
     updated['costPrice'] = cost;
+    if (_selectedVariant != null) {
+      updated['variant'] = _selectedVariant!.color;
+    }
+    if (_selectedSize != null) {
+      updated['size'] = _selectedSize!.size;
+      updated['itemSizeId'] = _selectedSize!.id;
+    }
     widget.onChanged(updated);
   }
 
@@ -344,8 +408,15 @@ class _StockUploadRowState extends State<_StockUploadRow> {
     );
     if (inv.isEmpty) return;
 
-    // Pre-fill cost price with existing item price
-    final price = (inv['price'] as num?)?.toDouble();
+    _variants = _getProductVariants(inv);
+    _selectedVariant = _variants.isNotEmpty ? _variants.first : null;
+    _selectedSize = (_selectedVariant != null && _selectedVariant!.sizes.isNotEmpty)
+        ? _selectedVariant!.sizes.first
+        : null;
+
+    final price = _selectedSize != null && _selectedSize!.costPrice > 0
+        ? _selectedSize!.costPrice
+        : (inv['price'] as num?)?.toDouble();
     if (price != null && price > 0) {
       _costController.text = price.toStringAsFixed(2);
     }
@@ -354,7 +425,15 @@ class _StockUploadRowState extends State<_StockUploadRow> {
     updated['itemId'] = itemId;
     updated['name'] = inv['name'];
     updated['costPrice'] = price;
+    if (_selectedVariant != null) {
+      updated['variant'] = _selectedVariant!.color;
+    }
+    if (_selectedSize != null) {
+      updated['size'] = _selectedSize!.size;
+      updated['itemSizeId'] = _selectedSize!.id;
+    }
     widget.onChanged(updated);
+    setState(() {});
   }
 
   @override
@@ -376,10 +455,17 @@ class _StockUploadRowState extends State<_StockUploadRow> {
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 items: widget.inventoryItems.map<DropdownMenuItem<String>>((item) {
+                  final name = item['name'] ?? 'Product';
+                  final cat = item['category'] ??
+                      item['category_name'] ??
+                      (item['categories'] is Map ? item['categories']['name'] : null) ??
+                      item['primeCategory'] ??
+                      '';
+                  final catStr = cat.toString().trim().isNotEmpty ? ' • Category: ${cat.toString().trim()}' : '';
                   return DropdownMenuItem<String>(
                     value: item['id'],
                     child: Text(
-                      item['name'],
+                      '$name$catStr',
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.inter(fontSize: 14),
                     ),
@@ -397,6 +483,85 @@ class _StockUploadRowState extends State<_StockUploadRow> {
             ],
           ],
         ),
+        if (_variants.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<ItemVariant>(
+                  key: ValueKey('sheet_var_${widget.rowData['itemId']}_${_selectedVariant?.id}'),
+                  initialValue: _variants.contains(_selectedVariant) ? _selectedVariant : _variants.first,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Variant',
+                    isDense: true,
+                    filled: true,
+                    fillColor: AppTheme.surfaceContainerLow,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  items: _variants.map((v) {
+                    return DropdownMenuItem<ItemVariant>(
+                      value: v,
+                      child: Text(
+                        v.color.isNotEmpty ? v.color : 'Default',
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(fontSize: 13),
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (v) {
+                    setState(() {
+                      _selectedVariant = v;
+                      _selectedSize = (v != null && v.sizes.isNotEmpty) ? v.sizes.first : null;
+                      if (_selectedSize != null && _selectedSize!.costPrice > 0) {
+                        _costController.text = _selectedSize!.costPrice.toStringAsFixed(2);
+                      }
+                    });
+                    _notify();
+                  },
+                ),
+              ),
+              if (_selectedVariant != null && _selectedVariant!.sizes.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: DropdownButtonFormField<VariantSize>(
+                    key: ValueKey('sheet_sz_${widget.rowData['itemId']}_${_selectedVariant?.id}_${_selectedSize?.id}'),
+                    initialValue: _selectedVariant!.sizes.contains(_selectedSize)
+                        ? _selectedSize
+                        : _selectedVariant!.sizes.first,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Size',
+                      isDense: true,
+                      filled: true,
+                      fillColor: AppTheme.surfaceContainerLow,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    items: _selectedVariant!.sizes.map((sz) {
+                      return DropdownMenuItem<VariantSize>(
+                        value: sz,
+                        child: Text(
+                          'Size: ${sz.size}',
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(fontSize: 13),
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (sz) {
+                      setState(() {
+                        _selectedSize = sz;
+                        if (sz != null && sz.costPrice > 0) {
+                          _costController.text = sz.costPrice.toStringAsFixed(2);
+                        }
+                      });
+                      _notify();
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
         const SizedBox(height: 10),
         Row(
           children: [
