@@ -106,22 +106,22 @@ class _UserManagementScreenState extends State<UserManagementScreen>
         return;
       }
 
-      // Query profiles with all authorization, branch & soft-delete details (fallbacks for older schemas)
+      // Query unified public.users with all authorization, branch & soft-delete details
       List<dynamic> data;
       try {
         data = await Supabase.instance.client
-            .from('profiles')
+            .from('users')
             .select('id, name, full_name, email, phone, role, selected_branch, is_verified, is_active, is_deleted, deleted_at, deleted_by, can_verify_users, verified_at, created_at, avatar_url')
             .order('created_at', ascending: false);
       } catch (_) {
         try {
           data = await Supabase.instance.client
-              .from('profiles')
+              .from('users')
               .select('id, name, full_name, email, phone, role, selected_branch, is_verified, is_active, can_verify_users, verified_at, created_at, avatar_url')
               .order('created_at', ascending: false);
         } catch (_) {
           data = await Supabase.instance.client
-              .from('profiles')
+              .from('users')
               .select('id, name, full_name, email, phone, role, selected_branch, is_verified, is_active, can_verify_users, verified_at, created_at')
               .order('created_at', ascending: false);
         }
@@ -177,7 +177,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
       final currentUserId = widget.authService.currentUser?.id;
       final currentUserName = widget.authService.currentUser?.name ?? 'Admin';
 
-      await Supabase.instance.client.from('profiles').update({
+      await Supabase.instance.client.from('users').update({
         'is_verified': true,
         'is_active': true,
         'role': role.toLowerCase(),
@@ -187,19 +187,6 @@ class _UserManagementScreenState extends State<UserManagementScreen>
         'verified_at': DateTime.now().toIso8601String(),
         'updated_at': DateTime.now().toIso8601String(),
       }).eq('id', userId);
-
-      // Also sync to public.users if present
-      try {
-        await Supabase.instance.client.from('users').update({
-          'is_verified': true,
-          'is_active': true,
-          'role': RoleStyle.format(role),
-          'selected_branch': branch,
-          'can_verify_users': canVerify,
-          'verified_by': currentUserId,
-          'verified_at': DateTime.now().toIso8601String(),
-        }).eq('id', userId);
-      } catch (_) {}
 
       // Log verification activity
       try {
@@ -230,16 +217,10 @@ class _UserManagementScreenState extends State<UserManagementScreen>
     final String userName = user['name'] ?? user['email'] ?? 'User';
 
     try {
-      await Supabase.instance.client.from('profiles').update({
+      await Supabase.instance.client.from('users').update({
         'is_active': newStatus,
         'updated_at': DateTime.now().toIso8601String(),
       }).eq('id', userId);
-
-      try {
-        await Supabase.instance.client.from('users').update({
-          'is_active': newStatus,
-        }).eq('id', userId);
-      } catch (_) {}
 
       // Log suspension activity
       final currentUserName = widget.authService.currentUser?.name ?? 'Admin';
@@ -271,20 +252,12 @@ class _UserManagementScreenState extends State<UserManagementScreen>
     required bool canVerify,
   }) async {
     try {
-      await Supabase.instance.client.from('profiles').update({
+      await Supabase.instance.client.from('users').update({
         'role': role.toLowerCase(),
         'selected_branch': branch,
         'can_verify_users': canVerify,
         'updated_at': DateTime.now().toIso8601String(),
       }).eq('id', userId);
-
-      try {
-        await Supabase.instance.client.from('users').update({
-          'role': RoleStyle.format(role),
-          'selected_branch': branch,
-          'can_verify_users': canVerify,
-        }).eq('id', userId);
-      } catch (_) {}
 
       if (!mounted) return;
       _showSuccessSnack('Staff profile & branch assignment updated');
@@ -326,10 +299,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
     if (confirm != true) return;
 
     try {
-      await Supabase.instance.client.from('profiles').delete().eq('id', userId);
-      try {
-        await Supabase.instance.client.from('users').delete().eq('id', userId);
-      } catch (_) {}
+      await Supabase.instance.client.from('users').delete().eq('id', userId);
 
       if (!mounted) return;
       _showSuccessSnack('Registration request rejected');
@@ -389,22 +359,13 @@ class _UserManagementScreenState extends State<UserManagementScreen>
         final currentUserName =
             widget.authService.currentUser?.name ?? 'Admin';
 
-        await Supabase.instance.client.from('profiles').update({
+        await Supabase.instance.client.from('users').update({
           'is_deleted': true,
           'is_active': false,
           'deleted_at': nowIso,
           'deleted_by': currentUserId,
           'updated_at': nowIso,
         }).eq('id', userId);
-
-        try {
-          await Supabase.instance.client.from('users').update({
-            'is_deleted': true,
-            'is_active': false,
-            'deleted_at': nowIso,
-            'deleted_by': currentUserId,
-          }).eq('id', userId);
-        } catch (_) {}
 
         try {
           await Supabase.instance.client.from('activity_logs').insert({
@@ -475,22 +436,13 @@ class _UserManagementScreenState extends State<UserManagementScreen>
         final currentUserName =
             widget.authService.currentUser?.name ?? 'Admin';
 
-        await Supabase.instance.client.from('profiles').update({
+        await Supabase.instance.client.from('users').update({
           'is_deleted': false,
           'is_active': true,
           'deleted_at': null,
           'deleted_by': null,
           'updated_at': nowIso,
         }).eq('id', userId);
-
-        try {
-          await Supabase.instance.client.from('users').update({
-            'is_deleted': false,
-            'is_active': true,
-            'deleted_at': null,
-            'deleted_by': null,
-          }).eq('id', userId);
-        } catch (_) {}
 
         try {
           await Supabase.instance.client.from('activity_logs').insert({

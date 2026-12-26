@@ -61,7 +61,7 @@ class BranchService extends ChangeNotifier {
       if (user != null) {
         try {
           await supabase.Supabase.instance.client
-              .from('profiles')
+              .from('users')
               .update({'selected_branch': branch})
               .eq('id', user.id);
         } catch (e) {

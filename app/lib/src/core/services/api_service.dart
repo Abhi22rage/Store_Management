@@ -4857,15 +4857,51 @@ class ApiService {
     }
   }
 
-  // ─── STORE SETTINGS ────────────────────────────────────────────────
+  // ─── STORE SETTINGS & PAYMENT SETTINGS ─────────────────────────────
+  static const Set<String> _paymentSettingKeys = {
+    'business_email',
+    'merchant_upi_id',
+    'upi_display_name',
+    'default_payment_method',
+    'gateway_status',
+    'account_holder_name',
+    'bank_name',
+    'account_number',
+    'ifsc_code',
+    'account_type',
+    'settlement_status',
+  };
+
   Future<Map<String, dynamic>?> getStoreSettings() async {
     try {
       final rows = await _db.from('store_settings').select('*').limit(1);
+      Map<String, dynamic>? merged;
+      String? branchId;
       if (rows.isNotEmpty) {
-        final data = Map<String, dynamic>.from(rows.first);
-        _cachedStoreSettingsId = data['id']?.toString();
-        return data;
+        merged = Map<String, dynamic>.from(rows.first);
+        _cachedStoreSettingsId = merged['id']?.toString();
+        branchId = merged['branch_id']?.toString();
       }
+
+      try {
+        final payQuery = (branchId != null && branchId.isNotEmpty)
+            ? _db.from('store_payment_settings').select('*').eq('branch_id', branchId).limit(1)
+            : _db.from('store_payment_settings').select('*').limit(1);
+        final payRows = await payQuery;
+        if (payRows.isNotEmpty) {
+          final payData = Map<String, dynamic>.from(payRows.first);
+          merged ??= <String, dynamic>{};
+          for (final key in _paymentSettingKeys) {
+            if (payData.containsKey(key)) {
+              merged[key] = payData[key];
+            }
+          }
+        }
+      } catch (payErr) {
+        debugPrint('[ApiService] store_payment_settings read warning: $payErr');
+      }
+
+      return merged;
     } catch (e) {
       debugPrint('[ApiService] getStoreSettings warning: $e');
     }
@@ -4873,14 +4909,24 @@ class ApiService {
   }
 
   Future<void> saveStoreSettings(Map<String, dynamic> settingsData) async {
-    Future<void> persist(Map<String, dynamic> payload) async {
+    final storePayload = <String, dynamic>{};
+    final paymentPayload = <String, dynamic>{};
+    settingsData.forEach((key, value) {
+      if (_paymentSettingKeys.contains(key)) {
+        paymentPayload[key] = value;
+      } else {
+        storePayload[key] = value;
+      }
+    });
+
+    Future<void> persistStore(Map<String, dynamic> payload) async {
       if (_cachedStoreSettingsId != null && _cachedStoreSettingsId!.isNotEmpty) {
         await _db.from('store_settings').update(payload).eq('id', _cachedStoreSettingsId!);
         return;
       }
-      final existing = await getStoreSettings();
-      if (existing != null && existing['id'] != null) {
-        _cachedStoreSettingsId = existing['id'].toString();
+      final existing = await _db.from('store_settings').select('id').limit(1);
+      if (existing.isNotEmpty && existing.first['id'] != null) {
+        _cachedStoreSettingsId = existing.first['id'].toString();
         await _db.from('store_settings').update(payload).eq('id', _cachedStoreSettingsId!);
       } else {
         final inserted = await _db.from('store_settings').insert(payload).select('id').maybeSingle();
@@ -4890,49 +4936,66 @@ class ApiService {
       }
     }
 
-    final payload = Map<String, dynamic>.from(settingsData);
-    try {
-      await persist(payload);
-    } catch (e) {
-      final msg = e.toString();
-      var removedAny = false;
-      if (msg.contains('owner_name')) {
-        payload.remove('owner_name');
-        removedAny = true;
-      }
-      if (msg.contains('is_setup_completed')) {
-        payload.remove('is_setup_completed');
-        removedAny = true;
-      }
-      if (!removedAny && msg.contains('PGRST204')) {
-        payload.remove('owner_name');
-        payload.remove('is_setup_completed');
-        removedAny = true;
-      }
-      if (removedAny) {
-        try {
-          await persist(payload);
-          return;
-        } catch (retryErr) {
-          if (payload.containsKey('owner_name') ||
-              payload.containsKey('is_setup_completed')) {
-            payload.remove('owner_name');
-            payload.remove('is_setup_completed');
-            try {
-              await persist(payload);
-              return;
-            } catch (finalErr) {
-              debugPrint(
-                '[ApiService] saveStoreSettings final retry warning: $finalErr',
-              );
-              return;
-            }
+    if (storePayload.isNotEmpty) {
+      try {
+        await persistStore(storePayload);
+      } catch (e) {
+        final msg = e.toString();
+        var removedAny = false;
+        if (msg.contains('owner_name')) {
+          storePayload.remove('owner_name');
+          removedAny = true;
+        }
+        if (msg.contains('is_setup_completed')) {
+          storePayload.remove('is_setup_completed');
+          removedAny = true;
+        }
+        if (!removedAny && msg.contains('PGRST204')) {
+          storePayload.remove('owner_name');
+          storePayload.remove('is_setup_completed');
+          removedAny = true;
+        }
+        if (removedAny) {
+          try {
+            await persistStore(storePayload);
+          } catch (retryErr) {
+            debugPrint('[ApiService] saveStoreSettings retry warning: $retryErr');
           }
-          debugPrint('[ApiService] saveStoreSettings retry warning: $retryErr');
-          return;
+        } else {
+          debugPrint('[ApiService] saveStoreSettings warning: $e');
         }
       }
-      debugPrint('[ApiService] saveStoreSettings warning: $e');
+    }
+
+    if (paymentPayload.isNotEmpty) {
+      try {
+        String? branchId = settingsData['branch_id']?.toString();
+        if (branchId == null || branchId.isEmpty) {
+          final storeRows = await _db.from('store_settings').select('branch_id').limit(1);
+          if (storeRows.isNotEmpty && storeRows.first['branch_id'] != null) {
+            branchId = storeRows.first['branch_id'].toString();
+          }
+        }
+
+        final existingQuery = (branchId != null && branchId.isNotEmpty)
+            ? _db.from('store_payment_settings').select('id').eq('branch_id', branchId).limit(1)
+            : _db.from('store_payment_settings').select('id').limit(1);
+        final existingPay = await existingQuery;
+
+        if (existingPay.isNotEmpty && existingPay.first['id'] != null) {
+          await _db
+              .from('store_payment_settings')
+              .update(paymentPayload)
+              .eq('id', existingPay.first['id'].toString());
+        } else {
+          await _db.from('store_payment_settings').insert({
+            if (branchId != null && branchId.isNotEmpty) 'branch_id': branchId,
+            ...paymentPayload,
+          });
+        }
+      } catch (payErr) {
+        debugPrint('[ApiService] store_payment_settings save warning: $payErr');
+      }
     }
   }
 
@@ -5072,14 +5135,14 @@ class ApiService {
       List<dynamic> rows;
       try {
         rows = await _db
-            .from('profiles')
+            .from('users')
             .select('id, name, full_name, email, role, is_active')
             .eq('is_active', true)
             .or('is_deleted.is.null,is_deleted.eq.false')
             .order('full_name', ascending: true);
       } catch (_) {
         rows = await _db
-            .from('profiles')
+            .from('users')
             .select('id, name, full_name, email, role, is_active')
             .eq('is_active', true)
             .order('full_name', ascending: true);

@@ -365,8 +365,176 @@ class _SettingsScreenState extends State<SettingsScreen> {
             transactionRefId: 'TEST-CFG-${DateTime.now().millisecondsSinceEpoch}',
           );
 
+          final screenWidth = MediaQuery.sizeOf(context).width;
+          final bool isCompact = screenWidth < 540;
+
+          Widget pairRow(Widget first, Widget second, {int firstFlex = 1, int secondFlex = 1}) {
+            if (isCompact) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  first,
+                  const SizedBox(height: 10),
+                  second,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: firstFlex, child: first),
+                const SizedBox(width: 10),
+                Expanded(flex: secondFlex, child: second),
+              ],
+            );
+          }
+
+          InputDecoration dropdownDecoration({String? labelText}) =>
+              InputDecoration(
+                labelText: labelText,
+                labelStyle: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  color: AppTheme.onSurfaceVariant,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: AppTheme.outlineVariant),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: AppTheme.outlineVariant),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide:
+                      const BorderSide(color: AppTheme.primary, width: 1.4),
+                ),
+                filled: true,
+                fillColor: AppTheme.surfaceContainerLow,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+              );
+
+          final qrPreviewImage = Tooltip(
+            message: 'Tap to enlarge QR',
+            child: InkWell(
+              onTap: () => _showEnlargedQrDialog(
+                qrData: liveTestQr,
+                payee: livePayee,
+                upiId: liveUpiId,
+              ),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.outlineVariant),
+                ),
+                child: Stack(
+                  children: [
+                    QrImageView(
+                      data: liveTestQr,
+                      version: QrVersions.auto,
+                      size: isCompact ? 104.0 : 110.0,
+                    ),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppTheme.outlineVariant),
+                        ),
+                        child: const Icon(
+                          Icons.zoom_in_rounded,
+                          size: 14,
+                          color: AppTheme.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+          final qrPreviewDetails = Column(
+            crossAxisAlignment: isCompact
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisSize:
+                    isCompact ? MainAxisSize.min : MainAxisSize.max,
+                children: [
+                  const Icon(
+                    Icons.qr_code_scanner_rounded,
+                    size: 16,
+                    color: AppTheme.secondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'LIVE QR PREVIEW',
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.secondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Payee: $livePayee',
+                textAlign: isCompact ? TextAlign.center : TextAlign.start,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.manrope(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: AppTheme.primary,
+                ),
+              ),
+              Text(
+                'VPA: $liveUpiId',
+                textAlign: isCompact ? TextAlign.center : TextAlign.start,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 11,
+                  color: AppTheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Standards-compliant NPCI UPI Deep Link dynamically configured for instant POS checkout.',
+                textAlign: isCompact ? TextAlign.center : TextAlign.start,
+                style: GoogleFonts.inter(
+                  fontSize: 10,
+                  color: AppTheme.outline,
+                ),
+              ),
+            ],
+          );
+
           return AlertDialog(
             backgroundColor: Colors.white,
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 20,
+            ),
+            titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+            contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
               side: const BorderSide(color: AppTheme.outlineVariant),
@@ -384,6 +552,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       Text(
                         'Account & Payment Settings',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.outfit(
                           fontWeight: FontWeight.w700,
                           fontSize: 17,
@@ -392,6 +562,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       Text(
                         'Configure merchant UPI, settlement bank & payment gateway',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.inter(
                           fontSize: 11,
                           color: AppTheme.onSurfaceVariant,
@@ -402,304 +574,367 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ],
             ),
-            content: SizedBox(
-              width: 580,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (!canEdit)
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        margin: const EdgeInsets.only(bottom: 16),
-                        decoration: BoxDecoration(
-                          color: AppTheme.secondaryContainer.withValues(alpha: 0.4),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppTheme.secondary.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.lock_outline_rounded, color: AppTheme.secondary, size: 20),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'View Only: Only Owner and Manager roles have permission to modify payment settings.',
-                                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.onSecondaryContainer),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 580),
+              child: SizedBox(
+                width: double.maxFinite,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (!canEdit)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          margin: const EdgeInsets.only(bottom: 16),
+                          decoration: BoxDecoration(
+                            color: AppTheme.secondaryContainer.withValues(alpha: 0.4),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: AppTheme.secondary.withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.lock_outline_rounded,
+                                color: AppTheme.secondary,
+                                size: 20,
                               ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'View Only: Only Owner and Manager roles have permission to modify payment settings.',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.onSecondaryContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                      // SECTION A: MERCHANT & BUSINESS DETAILS
+                      Text(
+                        'MERCHANT & BUSINESS DETAILS',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.secondary,
+                          letterSpacing: 1.0,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _buildTextInput('Store / Merchant Name', storeNameCtrl, icon: Icons.store),
+                      const SizedBox(height: 10),
+                      _buildTextInput('Business Address', storeAddressCtrl, icon: Icons.location_on, maxLines: 2),
+                      const SizedBox(height: 10),
+                      pairRow(
+                        _buildTextInput('Contact Phone', storePhoneCtrl, icon: Icons.phone, isPhone: true),
+                        _buildTextInput('Business Email', emailCtrl, icon: Icons.email_outlined),
+                      ),
+                      const SizedBox(height: 10),
+                      _buildTextInput('GSTIN (Tax ID)', gstinCtrl, icon: Icons.receipt_long),
+                      const SizedBox(height: 20),
+                      const Divider(height: 1),
+                      const SizedBox(height: 16),
+
+                      // SECTION B: UPI PAYMENT CONFIGURATION
+                      Text(
+                        'UPI PAYMENT CONFIGURATION',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.secondary,
+                          letterSpacing: 1.0,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      pairRow(
+                        TextField(
+                          controller: upiCtrl,
+                          enabled: canEdit,
+                          onChanged: (_) => setModalState(() {}),
+                          decoration: InputDecoration(
+                            labelText: 'Merchant UPI ID / VPA *',
+                            hintText: 'e.g. name@bank or store@okaxis',
+                            labelStyle: GoogleFonts.inter(
+                              fontSize: 12.5,
+                              color: AppTheme.onSurfaceVariant,
+                            ),
+                            prefixIcon: const Icon(Icons.alternate_email_rounded, size: 19),
+                            isDense: true,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: AppTheme.outlineVariant),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: AppTheme.outlineVariant),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: AppTheme.primary, width: 1.4),
+                            ),
+                            filled: true,
+                            fillColor: AppTheme.surfaceContainerLow,
+                          ),
+                        ),
+                        TextField(
+                          controller: upiNameCtrl,
+                          enabled: canEdit,
+                          onChanged: (_) => setModalState(() {}),
+                          decoration: InputDecoration(
+                            labelText: 'UPI Display Name',
+                            hintText: 'e.g. Smart Store',
+                            labelStyle: GoogleFonts.inter(
+                              fontSize: 12.5,
+                              color: AppTheme.onSurfaceVariant,
+                            ),
+                            prefixIcon: const Icon(Icons.badge_outlined, size: 19),
+                            isDense: true,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: AppTheme.outlineVariant),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: AppTheme.outlineVariant),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: AppTheme.primary, width: 1.4),
+                            ),
+                            filled: true,
+                            fillColor: AppTheme.surfaceContainerLow,
+                          ),
+                        ),
+                        firstFlex: 3,
+                        secondFlex: 2,
+                      ),
+                      const SizedBox(height: 12),
+
+                      pairRow(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'DEFAULT PAYMENT METHOD',
+                              style: GoogleFonts.inter(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.outline,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            DropdownButtonFormField<String>(
+                              initialValue: tempDefaultPayment,
+                              isExpanded: true,
+                              decoration: dropdownDecoration(),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: 'UPI',
+                                  child: Text('UPI Digital', overflow: TextOverflow.ellipsis),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'Cash',
+                                  child: Text('Cash', overflow: TextOverflow.ellipsis),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'Card',
+                                  child: Text('Card / POS', overflow: TextOverflow.ellipsis),
+                                ),
+                              ],
+                              onChanged: canEdit
+                                  ? (val) => setModalState(() => tempDefaultPayment = val!)
+                                  : null,
+                            ),
+                          ],
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'GATEWAY STATUS',
+                              style: GoogleFonts.inter(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.outline,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            DropdownButtonFormField<String>(
+                              initialValue: tempGatewayStatus,
+                              isExpanded: true,
+                              decoration: dropdownDecoration(),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: 'ACTIVE',
+                                  child: Text('Active (Direct UPI)', overflow: TextOverflow.ellipsis),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'SANDBOX',
+                                  child: Text('Sandbox / Demo Mode', overflow: TextOverflow.ellipsis),
+                                ),
+                              ],
+                              onChanged: canEdit
+                                  ? (val) => setModalState(() => tempGatewayStatus = val!)
+                                  : null,
                             ),
                           ],
                         ),
                       ),
+                      const SizedBox(height: 16),
 
-                    // SECTION A: MERCHANT & BUSINESS DETAILS
-                    Text(
-                      'MERCHANT & BUSINESS DETAILS',
-                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.secondary, letterSpacing: 1.0),
-                    ),
-                    const SizedBox(height: 10),
-                    _buildTextInput('Store / Merchant Name', storeNameCtrl, icon: Icons.store),
-                    const SizedBox(height: 10),
-                    _buildTextInput('Business Address', storeAddressCtrl, icon: Icons.location_on, maxLines: 2),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(child: _buildTextInput('Contact Phone', storePhoneCtrl, icon: Icons.phone, isPhone: true)),
-                        const SizedBox(width: 10),
-                        Expanded(child: _buildTextInput('Business Email', emailCtrl, icon: Icons.email_outlined)),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    _buildTextInput('GSTIN (Tax ID)', gstinCtrl, icon: Icons.receipt_long),
-                    const SizedBox(height: 20),
-                    const Divider(height: 1),
-                    const SizedBox(height: 16),
-
-                    // SECTION B: UPI PAYMENT CONFIGURATION
-                    Text(
-                      'UPI PAYMENT CONFIGURATION',
-                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.secondary, letterSpacing: 1.0),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: TextField(
-                            controller: upiCtrl,
-                            enabled: canEdit,
-                            onChanged: (_) => setModalState(() {}),
-                            decoration: InputDecoration(
-                              labelText: 'Merchant UPI ID / VPA *',
-                              hintText: 'e.g. name@bank or store@okaxis',
-                              prefixIcon: const Icon(Icons.alternate_email_rounded, size: 20),
-                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                              filled: true,
-                              fillColor: AppTheme.surfaceContainerLow,
-                            ),
+                      // LIVE QR CODE PREVIEW CARD
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: AppTheme.outlineVariant.withValues(alpha: 0.6),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: TextField(
-                            controller: upiNameCtrl,
-                            enabled: canEdit,
-                            onChanged: (_) => setModalState(() {}),
-                            decoration: InputDecoration(
-                              labelText: 'UPI Display Name',
-                              hintText: 'e.g. Smart Store',
-                              prefixIcon: const Icon(Icons.badge_outlined, size: 20),
-                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                              filled: true,
-                              fillColor: AppTheme.surfaceContainerLow,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('DEFAULT PAYMENT METHOD', style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.outline)),
-                              const SizedBox(height: 6),
-                              DropdownButtonFormField<String>(
-                                initialValue: tempDefaultPayment,
-                                decoration: InputDecoration(
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                                  filled: true,
-                                  fillColor: AppTheme.surfaceContainerLow,
-                                  isDense: true,
-                                ),
-                                items: const [
-                                  DropdownMenuItem(value: 'UPI', child: Text('UPI Digital')),
-                                  DropdownMenuItem(value: 'Cash', child: Text('Cash')),
-                                  DropdownMenuItem(value: 'Card', child: Text('Card / POS')),
+                        child: isCompact
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  qrPreviewImage,
+                                  const SizedBox(height: 12),
+                                  qrPreviewDetails,
                                 ],
-                                onChanged: canEdit ? (val) => setModalState(() => tempDefaultPayment = val!) : null,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('GATEWAY STATUS', style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.outline)),
-                              const SizedBox(height: 6),
-                              DropdownButtonFormField<String>(
-                                initialValue: tempGatewayStatus,
-                                decoration: InputDecoration(
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                                  filled: true,
-                                  fillColor: AppTheme.surfaceContainerLow,
-                                  isDense: true,
-                                ),
-                                items: const [
-                                  DropdownMenuItem(value: 'ACTIVE', child: Text('Active (Direct UPI)')),
-                                  DropdownMenuItem(value: 'SANDBOX', child: Text('Sandbox / Demo Mode')),
+                              )
+                            : Row(
+                                children: [
+                                  qrPreviewImage,
+                                  const SizedBox(width: 16),
+                                  Expanded(child: qrPreviewDetails),
                                 ],
-                                onChanged: canEdit ? (val) => setModalState(() => tempGatewayStatus = val!) : null,
                               ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // LIVE QR CODE PREVIEW CARD
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppTheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppTheme.outlineVariant.withValues(alpha: 0.4)),
                       ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: AppTheme.outlineVariant),
-                            ),
-                            child: QrImageView(
-                              data: liveTestQr,
-                              version: QrVersions.auto,
-                              size: 110.0,
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    const Icon(Icons.qr_code_scanner_rounded, size: 16, color: AppTheme.secondary),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'LIVE QR PREVIEW',
-                                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.secondary),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Payee: $livePayee',
-                                  style: GoogleFonts.manrope(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primary),
-                                ),
-                                Text(
-                                  'VPA: $liveUpiId',
-                                  style: GoogleFonts.inter(fontSize: 11, color: AppTheme.onSurfaceVariant),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Standards-compliant NPCI UPI Deep Link dynamically configured for instant POS checkout.',
-                                  style: GoogleFonts.inter(fontSize: 10, color: AppTheme.outline),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    const Divider(height: 1),
-                    const SizedBox(height: 16),
+                      const SizedBox(height: 20),
+                      const Divider(height: 1),
+                      const SizedBox(height: 16),
 
-                    // SECTION C: BANK SETTLEMENT ACCOUNT DETAILS
-                    Text(
-                      'BANK SETTLEMENT ACCOUNT DETAILS (OPTIONAL)',
-                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.secondary, letterSpacing: 1.0),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(child: _buildTextInput('Account Holder Name', accHolderCtrl, icon: Icons.person)),
-                        const SizedBox(width: 10),
-                        Expanded(child: _buildTextInput('Bank Name', bankCtrl, icon: Icons.account_balance)),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(child: _buildTextInput('Account Number', accNumCtrl, icon: Icons.tag)),
-                        const SizedBox(width: 10),
-                        Expanded(child: _buildTextInput('IFSC Code', ifscCtrl, icon: Icons.pin)),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: tempAccountType,
-                            decoration: InputDecoration(
-                              labelText: 'Account Type',
-                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                              filled: true,
-                              fillColor: AppTheme.surfaceContainerLow,
-                              isDense: true,
-                            ),
-                            items: const [
-                              DropdownMenuItem(value: 'Current', child: Text('Current Account')),
-                              DropdownMenuItem(value: 'Savings', child: Text('Savings Account')),
-                            ],
-                            onChanged: canEdit ? (val) => setModalState(() => tempAccountType = val!) : null,
-                          ),
+                      // SECTION C: BANK SETTLEMENT ACCOUNT DETAILS
+                      Text(
+                        'BANK SETTLEMENT ACCOUNT DETAILS (OPTIONAL)',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.secondary,
+                          letterSpacing: 1.0,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            decoration: BoxDecoration(
-                              color: AppTheme.surfaceContainerLow,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: AppTheme.outlineVariant.withValues(alpha: 0.5)),
+                      ),
+                      const SizedBox(height: 10),
+                      pairRow(
+                        _buildTextInput('Account Holder Name', accHolderCtrl, icon: Icons.person),
+                        _buildTextInput('Bank Name', bankCtrl, icon: Icons.account_balance),
+                      ),
+                      const SizedBox(height: 10),
+                      pairRow(
+                        _buildTextInput('Account Number', accNumCtrl, icon: Icons.tag),
+                        _buildTextInput('IFSC Code', ifscCtrl, icon: Icons.pin),
+                      ),
+                      const SizedBox(height: 10),
+                      pairRow(
+                        DropdownButtonFormField<String>(
+                          initialValue: tempAccountType,
+                          isExpanded: true,
+                          decoration: dropdownDecoration(labelText: 'Account Type'),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'Current',
+                              child: Text('Current Account', overflow: TextOverflow.ellipsis),
                             ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.verified_rounded, size: 18, color: Color(0xFF047857)),
-                                const SizedBox(width: 8),
-                                Text(
+                            DropdownMenuItem(
+                              value: 'Savings',
+                              child: Text('Savings Account', overflow: TextOverflow.ellipsis),
+                            ),
+                          ],
+                          onChanged: canEdit
+                              ? (val) => setModalState(() => tempAccountType = val!)
+                              : null,
+                        ),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: AppTheme.surfaceContainerLow,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppTheme.outlineVariant.withValues(alpha: 0.7),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.verified_rounded,
+                                size: 18,
+                                color: Color(0xFF047857),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
                                   'Settlement: $_settlementStatus',
-                                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF047857)),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF047857),
+                                  ),
                                 ),
-                              ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // TEST CONFIGURATION BUTTON
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => _showTestQrDialog(
+                            upiCtrl.text.trim(),
+                            upiNameCtrl.text.trim(),
+                            ifscCtrl.text.trim(),
+                          ),
+                          icon: const Icon(
+                            Icons.verified_outlined,
+                            size: 18,
+                            color: AppTheme.secondary,
+                          ),
+                          label: Text(
+                            'TEST CONFIGURATION (VERIFY QR & CODES)',
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.secondary,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: AppTheme.secondary),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
                             ),
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // TEST CONFIGURATION BUTTON
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () => _showTestQrDialog(upiCtrl.text.trim(), upiNameCtrl.text.trim(), ifscCtrl.text.trim()),
-                        icon: const Icon(Icons.verified_outlined, size: 18, color: AppTheme.secondary),
-                        label: Text(
-                          'TEST CONFIGURATION (VERIFY QR & CODES)',
-                          style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.secondary),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: AppTheme.secondary),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -758,15 +993,129 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primary,
                     foregroundColor: AppTheme.onPrimary,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isCompact ? 16 : 20,
+                      vertical: 12,
+                    ),
                   ),
-                  child: const Text('SAVE ACCOUNT SETTINGS'),
+                  child: Text(
+                    isCompact ? 'SAVE SETTINGS' : 'SAVE ACCOUNT SETTINGS',
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
             ],
           );
         },
       ),
+    );
+  }
+
+  void _showEnlargedQrDialog({
+    required String qrData,
+    required String payee,
+    required String upiId,
+  }) {
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        final screenWidth = MediaQuery.sizeOf(ctx).width;
+        final qrSize = (screenWidth - 112).clamp(200.0, 300.0);
+        return Dialog(
+          backgroundColor: Colors.white,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: AppTheme.outlineVariant),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.qr_code_2_rounded,
+                        size: 20,
+                        color: AppTheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'UPI QR Preview',
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.outfit(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primary,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        tooltip: 'Close',
+                        style: IconButton.styleFrom(
+                          backgroundColor: AppTheme.surfaceContainerLow,
+                          side: const BorderSide(color: AppTheme.outlineVariant),
+                          minimumSize: const Size(34, 34),
+                          padding: EdgeInsets.zero,
+                        ),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: AppTheme.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppTheme.outlineVariant),
+                    ),
+                    child: QrImageView(
+                      data: qrData,
+                      version: QrVersions.auto,
+                      size: qrSize,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    payee,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.outfit(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    upiId,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: AppTheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

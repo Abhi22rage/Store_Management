@@ -149,46 +149,12 @@ class AuthService extends ChangeNotifier {
     final session = supabase.Supabase.instance.client.auth.currentSession;
     if (session != null) {
       try {
-        // 1. Check profiles table (retry without new columns if migration not yet applied)
-        Map<String, dynamic>? profile;
-        try {
-          final List<dynamic> pRows = await supabase.Supabase.instance.client
-              .from('profiles')
-              .select('name, full_name, role, selected_branch, is_verified, is_active, is_deleted, can_verify_users, phone, avatar_url')
-              .eq('id', session.user.id);
-          if (pRows.isNotEmpty) {
-            profile = pRows.first as Map<String, dynamic>;
-          }
-        } catch (e) {
-          try {
-            final List<dynamic> pRows = await supabase.Supabase.instance.client
-                .from('profiles')
-                .select('name, full_name, role, selected_branch, is_verified, is_active, can_verify_users, phone, avatar_url')
-                .eq('id', session.user.id);
-            if (pRows.isNotEmpty) {
-              profile = pRows.first as Map<String, dynamic>;
-            }
-          } catch (_) {
-            try {
-              final List<dynamic> pRows = await supabase.Supabase.instance.client
-                  .from('profiles')
-                  .select('name, full_name, role, selected_branch, is_verified, is_active, can_verify_users, phone')
-                  .eq('id', session.user.id);
-              if (pRows.isNotEmpty) {
-                profile = pRows.first as Map<String, dynamic>;
-              }
-            } catch (innerErr) {
-              debugPrint('[AuthService] profiles query error: $innerErr');
-            }
-          }
-        }
-
-        // 2. Check public.users table (synced legacy schema)
+        // Fetch unified public.users record (fallbacks for older schemas)
         Map<String, dynamic>? userRow;
         try {
           final List<dynamic> uRows = await supabase.Supabase.instance.client
               .from('users')
-              .select('name, email, role, selected_branch, is_verified, is_active, is_deleted, can_verify_users, phone, avatar_url')
+              .select('name, full_name, email, role, selected_branch, is_verified, is_active, is_deleted, can_verify_users, phone, avatar_url')
               .eq('id', session.user.id);
           if (uRows.isNotEmpty) {
             userRow = uRows.first as Map<String, dynamic>;
@@ -197,7 +163,7 @@ class AuthService extends ChangeNotifier {
           try {
             final List<dynamic> uRows = await supabase.Supabase.instance.client
                 .from('users')
-                .select('name, email, role, selected_branch, is_verified, is_active, can_verify_users, phone')
+                .select('name, full_name, email, role, selected_branch, is_verified, is_active, can_verify_users, phone, avatar_url')
                 .eq('id', session.user.id);
             if (uRows.isNotEmpty) {
               userRow = uRows.first as Map<String, dynamic>;
@@ -206,9 +172,9 @@ class AuthService extends ChangeNotifier {
             debugPrint('[AuthService] users query error: $innerErr');
           }
         }
+        final Map<String, dynamic>? profile = userRow;
 
-        final isDeleted = (profile?['is_deleted'] as bool? ?? false) ||
-            (userRow?['is_deleted'] as bool? ?? false);
+        final isDeleted = userRow?['is_deleted'] as bool? ?? false;
         if (isDeleted) {
           try {
             await supabase.Supabase.instance.client.auth.signOut();
@@ -219,22 +185,19 @@ class AuthService extends ChangeNotifier {
           return;
         }
 
-        // 3. Resolve role from profiles, users table, or auth metadata
-        final String? pRole = profile?['role']?.toString();
-        final String? uRole = userRow?['role']?.toString();
+        // Resolve role from public.users or auth metadata
+        final String? pRole = userRow?['role']?.toString();
         final String? mRole = session.user.userMetadata?['role']?.toString();
 
         String resolvedRole = 'owner'; // Default to owner so admin is never locked out
         if (pRole != null && pRole.isNotEmpty) {
           resolvedRole = pRole.toLowerCase();
-        } else if (uRole != null && uRole.isNotEmpty) {
-          resolvedRole = uRole.toLowerCase();
         } else if (mRole != null && mRole.isNotEmpty) {
           resolvedRole = mRole.toLowerCase();
         }
 
         // If any source marks this account as owner, ensure full Owner authority
-        if (pRole?.toLowerCase() == 'owner' || uRole?.toLowerCase() == 'owner' || mRole?.toLowerCase() == 'owner') {
+        if (pRole?.toLowerCase() == 'owner' || mRole?.toLowerCase() == 'owner') {
           resolvedRole = 'owner';
         }
 
@@ -244,7 +207,7 @@ class AuthService extends ChangeNotifier {
             List<dynamic> owners;
             try {
               owners = await supabase.Supabase.instance.client
-                  .from('profiles')
+                  .from('users')
                   .select('id')
                   .eq('role', 'owner')
                   .eq('is_verified', true)
@@ -253,7 +216,7 @@ class AuthService extends ChangeNotifier {
                   .limit(1);
             } catch (_) {
               owners = await supabase.Supabase.instance.client
-                  .from('profiles')
+                  .from('users')
                   .select('id')
                   .eq('role', 'owner')
                   .eq('is_verified', true)
@@ -300,9 +263,9 @@ class AuthService extends ChangeNotifier {
           avatarUrl: avatarUrl,
         );
 
-        // Auto-heal profiles table in background if owner was missing or mislabeled
+        // Auto-heal users table in background if owner was missing or mislabeled
         if (isOwner && (pRole == null || pRole.toLowerCase() != 'owner' || profile?['is_verified'] != true)) {
-          supabase.Supabase.instance.client.from('profiles').upsert({
+          supabase.Supabase.instance.client.from('users').upsert({
             'id': session.user.id,
             'name': name,
             'full_name': name,
@@ -350,69 +313,42 @@ class AuthService extends ChangeNotifier {
       // Verify that user is active and approved by store owner
       if (res.user != null) {
         try {
-          // 1. Fetch profile record
-          Map<String, dynamic>? profileData;
+          // Fetch unified public.users record
+          Map<String, dynamic>? userRow;
           try {
-            profileData = await supabase.Supabase.instance.client
-                .from('profiles')
+            userRow = await supabase.Supabase.instance.client
+                .from('users')
                 .select('role, is_verified, is_active, is_deleted, name, full_name')
                 .eq('id', res.user!.id)
                 .maybeSingle();
           } catch (_) {
             try {
-              profileData = await supabase.Supabase.instance.client
-                  .from('profiles')
+              userRow = await supabase.Supabase.instance.client
+                  .from('users')
                   .select('role, is_verified, is_active, name, full_name')
                   .eq('id', res.user!.id)
                   .maybeSingle();
             } catch (_) {}
           }
 
-          // 2. Fetch legacy users record if available
-          Map<String, dynamic>? userRow;
-          try {
-            final List<dynamic> uRows = await supabase.Supabase.instance.client
-                .from('users')
-                .select('role, is_verified, is_active, is_deleted, name')
-                .eq('id', res.user!.id);
-            if (uRows.isNotEmpty) {
-              userRow = uRows.first as Map<String, dynamic>;
-            }
-          } catch (_) {
-            try {
-              final List<dynamic> uRows = await supabase.Supabase.instance.client
-                  .from('users')
-                  .select('role, is_verified, is_active, name')
-                  .eq('id', res.user!.id);
-              if (uRows.isNotEmpty) {
-                userRow = uRows.first as Map<String, dynamic>;
-              }
-            } catch (_) {}
-          }
-
-          final bool isDeleted = (profileData?['is_deleted'] as bool? ?? false) ||
-              (userRow?['is_deleted'] as bool? ?? false);
+          final bool isDeleted = userRow?['is_deleted'] as bool? ?? false;
           if (isDeleted) {
             await supabase.Supabase.instance.client.auth.signOut();
             return 'This user account has been deleted. Please contact the store administrator.';
           }
 
-          final String? pRole = profileData?['role']?.toString();
           final String? uRole = userRow?['role']?.toString();
           final String? mRole = res.user!.userMetadata?['role']?.toString();
 
           // Resolve role with preference for owner
           String role = 'staff';
-          if (pRole != null && pRole.isNotEmpty) {
-            role = pRole.toLowerCase();
-          } else if (uRole != null && uRole.isNotEmpty) {
+          if (uRole != null && uRole.isNotEmpty) {
             role = uRole.toLowerCase();
           } else if (mRole != null && mRole.isNotEmpty) {
             role = mRole.toLowerCase();
           }
 
           bool isOwner = role == 'owner' ||
-              pRole?.toLowerCase() == 'owner' ||
               uRole?.toLowerCase() == 'owner' ||
               mRole?.toLowerCase() == 'owner';
 
@@ -423,7 +359,7 @@ class AuthService extends ChangeNotifier {
               List<dynamic> owners;
               try {
                 owners = await supabase.Supabase.instance.client
-                    .from('profiles')
+                    .from('users')
                     .select('id')
                     .eq('role', 'owner')
                     .eq('is_verified', true)
@@ -432,7 +368,7 @@ class AuthService extends ChangeNotifier {
                     .limit(1);
               } catch (_) {
                 owners = await supabase.Supabase.instance.client
-                    .from('profiles')
+                    .from('users')
                     .select('id')
                     .eq('role', 'owner')
                     .eq('is_verified', true)
@@ -446,25 +382,18 @@ class AuthService extends ChangeNotifier {
             } catch (_) {}
           }
 
-          final isVerified = isOwner ||
-              (profileData?['is_verified'] as bool? ??
-                  userRow?['is_verified'] as bool? ??
-                  false);
-          final isActive = isOwner ||
-              (profileData?['is_active'] as bool? ??
-                  userRow?['is_active'] as bool? ??
-                  true);
-          final userName = profileData?['name']?.toString() ??
-              profileData?['full_name']?.toString() ??
-              userRow?['name']?.toString() ??
+          final isVerified = isOwner || (userRow?['is_verified'] as bool? ?? false);
+          final isActive = isOwner || (userRow?['is_active'] as bool? ?? true);
+          final userName = userRow?['name']?.toString() ??
+              userRow?['full_name']?.toString() ??
               res.user!.email ??
               'Staff';
 
           if (isOwner) {
             role = 'owner';
-            // Auto-heal profiles table to ensure database has owner flags in sync
+            // Auto-heal users table to ensure database has owner flags in sync
             try {
-              await supabase.Supabase.instance.client.from('profiles').upsert({
+              await supabase.Supabase.instance.client.from('users').upsert({
                 'id': res.user!.id,
                 'email': res.user!.email,
                 'name': userName,
@@ -534,10 +463,10 @@ class AuthService extends ChangeNotifier {
       );
       
       if (response.user != null) {
-        // If signing up as owner or if role is owner, ensure profiles record is verified immediately
+        // If signing up as owner, ensure public.users record is verified immediately
         if (role.toLowerCase() == 'owner') {
           try {
-            await supabase.Supabase.instance.client.from('profiles').upsert({
+            await supabase.Supabase.instance.client.from('users').upsert({
               'id': response.user!.id,
               'email': response.user!.email,
               'name': name ?? response.user!.email?.split('@').first,
@@ -592,52 +521,26 @@ class AuthService extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Fetches full profile record for [userId] from `public.profiles` (with `public.users` fallback).
+  /// Fetches full user record for [userId] from unified `public.users`.
   Future<Map<String, dynamic>?> fetchUserProfile(String userId) async {
     final client = supabase.Supabase.instance.client;
     Map<String, dynamic>? profile;
 
     try {
       profile = await client
-          .from('profiles')
+          .from('users')
           .select('id, name, full_name, email, phone, role, selected_branch, is_verified, is_active, can_verify_users, verified_at, created_at, updated_at, avatar_url')
           .eq('id', userId)
           .maybeSingle();
     } catch (e) {
       try {
         profile = await client
-            .from('profiles')
+            .from('users')
             .select('id, name, full_name, email, phone, role, selected_branch, is_verified, is_active, can_verify_users, verified_at, created_at, updated_at')
             .eq('id', userId)
             .maybeSingle();
       } catch (innerErr) {
-        debugPrint('[AuthService] fetchUserProfile profiles error: $innerErr');
-      }
-    }
-
-    if (profile == null) {
-      try {
-        final uRow = await client
-            .from('users')
-            .select('id, name, email, phone, role, selected_branch, is_verified, is_active, can_verify_users, created_at, updated_at, avatar_url')
-            .eq('id', userId)
-            .maybeSingle();
-        if (uRow != null) {
-          profile = Map<String, dynamic>.from(uRow);
-        }
-      } catch (_) {
-        try {
-          final uRow = await client
-              .from('users')
-              .select('id, name, email, phone, role, selected_branch, is_verified, is_active, can_verify_users, created_at, updated_at')
-              .eq('id', userId)
-              .maybeSingle();
-          if (uRow != null) {
-            profile = Map<String, dynamic>.from(uRow);
-          }
-        } catch (innerErr) {
-          debugPrint('[AuthService] fetchUserProfile users error: $innerErr');
-        }
+        debugPrint('[AuthService] fetchUserProfile users error: $innerErr');
       }
     }
 
@@ -798,10 +701,10 @@ class AuthService extends ChangeNotifier {
       } catch (_) {}
     }
 
-    // Best-effort update in public.profiles (skip repeat calls if schema hasn't migrated yet)
+    // Update avatar_url in unified public.users
     if (!_avatarColumnMissing) {
       try {
-        await client.from('profiles').update({
+        await client.from('users').update({
           'avatar_url': avatarUrl,
           'updated_at': DateTime.now().toIso8601String(),
         }).eq('id', userId);
@@ -809,17 +712,9 @@ class AuthService extends ChangeNotifier {
         if (e.toString().contains('PGRST204') || e.toString().contains('avatar_url')) {
           _avatarColumnMissing = true;
         }
-        debugPrint('[AuthService] profiles avatar_url update skipped (run avatar SQL migration): $e');
+        debugPrint('[AuthService] users avatar_url update skipped: $e');
       }
     }
-
-    // Best-effort update in public.users
-    try {
-      await client.from('users').update({
-        'avatar_url': avatarUrl,
-        'updated_at': DateTime.now().toIso8601String(),
-      }).eq('id', userId);
-    } catch (_) {}
 
     if (isOwnAccount && _currentUser != null) {
       _currentUser = avatarUrl == null
@@ -866,7 +761,7 @@ class AuthService extends ChangeNotifier {
         }
       }
 
-      // Persist changes in public.profiles (update existing row, or upsert if missing)
+      // Persist changes in unified public.users (update existing row, or upsert if missing)
       final profilePayload = {
         'name': cleanName,
         'full_name': cleanName,
@@ -875,12 +770,12 @@ class AuthService extends ChangeNotifier {
         'updated_at': DateTime.now().toIso8601String(),
       };
       final updatedRows = await client
-          .from('profiles')
+          .from('users')
           .update(profilePayload)
           .eq('id', userId)
           .select('id');
       if ((updatedRows as List).isEmpty) {
-        await client.from('profiles').upsert({
+        await client.from('users').upsert({
           'id': userId,
           ...profilePayload,
           if (isOwnAccount && _currentUser != null) 'role': _currentUser!.role,
@@ -888,16 +783,6 @@ class AuthService extends ChangeNotifier {
           if (isOwnAccount && _currentUser != null) 'is_active': _currentUser!.isActive,
         });
       }
-
-      // Best-effort sync to legacy public.users table
-      try {
-        await client.from('users').update({
-          'name': cleanName,
-          'phone': cleanPhone.isEmpty ? null : cleanPhone,
-          'email': cleanEmail.isEmpty ? null : cleanEmail,
-          'updated_at': DateTime.now().toIso8601String(),
-        }).eq('id', userId);
-      } catch (_) {}
 
       // Refresh local AuthService state immediately if editing own profile
       if (isOwnAccount && _currentUser != null) {
