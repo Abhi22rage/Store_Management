@@ -2,7 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'api_service.dart';
 import 'data_repository.dart';
 
-/// Centralized service for all stock-modifying transactions in Smart Store.
+/// Centralized service for all stock-modifying transactions in Smart Counter.
 /// Ensures that stock changes always produce corresponding audit records in
 /// `stock_adjustments`, `stock_movements`, or `purchase_rate_history`.
 class InventoryTransactionService {

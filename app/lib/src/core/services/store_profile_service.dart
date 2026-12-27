@@ -13,6 +13,7 @@ class StoreProfileService extends ChangeNotifier {
   StoreProfileService._internal();
 
   static const Set<String> _placeholderNames = {
+    'smart counter',
     'smart store',
     'popular collection',
     '',
@@ -52,7 +53,7 @@ class StoreProfileService extends ChangeNotifier {
 
   /// Friendly non-empty label for UI headers, app title, and export subjects.
   String get displayName =>
-      _storeName.trim().isNotEmpty ? _storeName.trim() : 'Smart Store';
+      _storeName.trim().isNotEmpty ? _storeName.trim() : 'Smart Counter';
 
   bool isCheckingOnboardingFor(User? user) {
     if (user == null || !user.isOwner || _isSetupCompleted) return false;

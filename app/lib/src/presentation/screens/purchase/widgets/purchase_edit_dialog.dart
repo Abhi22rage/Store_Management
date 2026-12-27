@@ -56,22 +56,25 @@ class _EditableLineItem {
     required int quantity,
     required double rate,
     required double discount,
-  })  : qtyCtrl = TextEditingController(text: '$quantity'),
-        rateCtrl = TextEditingController(
-          text: rate % 1 == 0 ? rate.toStringAsFixed(0) : rate.toStringAsFixed(2),
-        ),
-        discCtrl = TextEditingController(
-          text: discount == 0
-              ? '0'
-              : (discount % 1 == 0
-                  ? discount.toStringAsFixed(0)
-                  : discount.toStringAsFixed(2)),
-        );
+  }) : qtyCtrl = TextEditingController(text: '$quantity'),
+       rateCtrl = TextEditingController(
+         text: rate % 1 == 0
+             ? rate.toStringAsFixed(0)
+             : rate.toStringAsFixed(2),
+       ),
+       discCtrl = TextEditingController(
+         text: discount == 0
+             ? '0'
+             : (discount % 1 == 0
+                   ? discount.toStringAsFixed(0)
+                   : discount.toStringAsFixed(2)),
+       );
 
   int get quantity => int.tryParse(qtyCtrl.text.trim()) ?? 0;
   double get rate => double.tryParse(rateCtrl.text.trim()) ?? 0.0;
   double get discount => double.tryParse(discCtrl.text.trim()) ?? 0.0;
-  double get subtotal => ((quantity * rate) - discount).clamp(0.0, double.infinity);
+  double get subtotal =>
+      ((quantity * rate) - discount).clamp(0.0, double.infinity);
 
   void dispose() {
     qtyCtrl.dispose();
@@ -151,14 +154,16 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
     _notesCtrl = TextEditingController(text: (p['notes'] ?? '').toString());
     _reasonCtrl = TextEditingController();
 
-    _billDate = DateTime.tryParse((p['date'] ?? '').toString())?.toLocal() ??
+    _billDate =
+        DateTime.tryParse((p['date'] ?? '').toString())?.toLocal() ??
         DateTime.now();
     _selectedSupplierId = p['supplierId']?.toString();
     final rawMode = (p['paymentMethod'] ?? 'Cash').toString().trim();
     _paymentMode = _paymentModes.contains(rawMode) ? rawMode : 'Cash';
     final rawPayStatus = (p['paymentStatus'] ?? 'Unpaid').toString().trim();
-    _paymentStatus =
-        _paymentStatuses.contains(rawPayStatus) ? rawPayStatus : 'Unpaid';
+    _paymentStatus = _paymentStatuses.contains(rawPayStatus)
+        ? rawPayStatus
+        : 'Unpaid';
     _billUrl = (p['billUrl'] ?? '').toString().trim();
     _billFileName = _billUrl.isNotEmpty
         ? attachmentDisplayName(
@@ -175,14 +180,15 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
           _EditableLineItem(
             id: m['id']?.toString(),
             itemId: (m['item_id'] ?? m['itemId'])?.toString(),
-            itemName:
-                (m['item_name'] ?? m['itemName'] ?? 'Product').toString(),
+            itemName: (m['item_name'] ?? m['itemName'] ?? 'Product').toString(),
             size: (m['size'] ?? 'Standard').toString(),
             colour: (m['colour'] ?? m['color'] ?? 'Default').toString(),
             quantity: int.tryParse((m['quantity'] ?? 1).toString()) ?? 1,
-            rate: double.tryParse(
-                    (m['unit_price'] ?? m['unitPrice'] ?? m['rate'] ?? 0)
-                        .toString()) ??
+            rate:
+                double.tryParse(
+                  (m['unit_price'] ?? m['unitPrice'] ?? m['rate'] ?? 0)
+                      .toString(),
+                ) ??
                 0.0,
             discount: double.tryParse((m['discount'] ?? 0).toString()) ?? 0.0,
           ),
@@ -228,14 +234,17 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
     super.dispose();
   }
 
-  double get _subTotal => _lineItems.fold<double>(0.0, (s, i) => s + i.subtotal);
+  double get _subTotal =>
+      _lineItems.fold<double>(0.0, (s, i) => s + i.subtotal);
   double get _billDiscount => double.tryParse(_discountCtrl.text.trim()) ?? 0.0;
   double get _charges => double.tryParse(_chargesCtrl.text.trim()) ?? 0.0;
   double get _grandTotal =>
       (_subTotal - _billDiscount + _charges).clamp(0.0, double.infinity);
 
   String _formatSupplierLabel(Map<String, dynamic> sup) {
-    final biz = (sup['businessName'] ?? sup['business_name'] ?? '').toString().trim();
+    final biz = (sup['businessName'] ?? sup['business_name'] ?? '')
+        .toString()
+        .trim();
     final name = (sup['name'] ?? '').toString().trim();
     if (biz.isNotEmpty) {
       return (name.isNotEmpty && name.toLowerCase() != biz.toLowerCase())
@@ -328,7 +337,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
 
     for (final li in _lineItems) {
       if (li.quantity <= 0) {
-        setState(() => _localError = 'Every line item quantity must be at least 1.');
+        setState(
+          () => _localError = 'Every line item quantity must be at least 1.',
+        );
         return;
       }
       if (li.rate < 0) {
@@ -344,18 +355,20 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
     }
 
     final paidAmt = (widget.purchase['paidAmount'] as num?)?.toDouble() ?? 0.0;
-    final resolvedPayStatus = PurchaseEditAuditHelper.resolveUpdatedPaymentStatus(
-      requestedPaymentStatus: _paymentStatus,
-      paidAmount: paidAmt,
-      newGrandTotal: _grandTotal,
-      hasRecordedPayments: _hasRecordedPayments,
-    );
+    final resolvedPayStatus =
+        PurchaseEditAuditHelper.resolveUpdatedPaymentStatus(
+          requestedPaymentStatus: _paymentStatus,
+          paidAmount: paidAmt,
+          newGrandTotal: _grandTotal,
+          hasRecordedPayments: _hasRecordedPayments,
+        );
 
     final updatedItems = _lineItems
         .map(
           (li) => <String, dynamic>{
             if (li.id != null && li.id!.isNotEmpty) 'id': li.id,
-            if (li.itemId != null && li.itemId!.isNotEmpty) 'item_id': li.itemId,
+            if (li.itemId != null && li.itemId!.isNotEmpty)
+              'item_id': li.itemId,
             'item_name': li.itemName,
             'size': li.size.trim().isEmpty ? 'Standard' : li.size.trim(),
             'colour': li.colour.trim().isEmpty ? 'Default' : li.colour.trim(),
@@ -401,15 +414,15 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
 
     final branch = (widget.purchase['branch'] ?? '').toString().trim();
     context.read<PurchaseBloc>().add(
-          UpdatePurchaseOrder(
-            purchaseId: purchaseId,
-            beforePurchase: Map<String, dynamic>.from(widget.purchase),
-            updatedPurchase: updatedPayload,
-            editReason: _reasonCtrl.text.trim(),
-            branch: branch.isNotEmpty ? branch : BranchService().currentBranch,
-            suppliers: _suppliers,
-          ),
-        );
+      UpdatePurchaseOrder(
+        purchaseId: purchaseId,
+        beforePurchase: Map<String, dynamic>.from(widget.purchase),
+        updatedPurchase: updatedPayload,
+        editReason: _reasonCtrl.text.trim(),
+        branch: branch.isNotEmpty ? branch : BranchService().currentBranch,
+        suppliers: _suppliers,
+      ),
+    );
     Navigator.of(context).pop(true);
   }
 
@@ -417,16 +430,17 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
   Widget build(BuildContext context) {
     final bool isConfirmed =
         (widget.purchase['status'] ?? '').toString().trim().toLowerCase() ==
-                'confirmed' ||
-            (widget.purchase['status'] ?? '').toString().trim().toLowerCase() ==
-                'received';
+            'confirmed' ||
+        (widget.purchase['status'] ?? '').toString().trim().toLowerCase() ==
+            'received';
     final List<String?> supplierIds = _suppliers
         .whereType<Map>()
         .map((s) => s['id']?.toString())
         .where((id) => id != null && id.isNotEmpty)
         .toList();
-    final String? dropdownSupplierId =
-        supplierIds.contains(_selectedSupplierId) ? _selectedSupplierId : null;
+    final String? dropdownSupplierId = supplierIds.contains(_selectedSupplierId)
+        ? _selectedSupplierId
+        : null;
 
     return Dialog(
       backgroundColor: Colors.white,
@@ -496,10 +510,17 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
               if (_localError != null)
                 Container(
                   color: Colors.red.shade50,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
                   child: Row(
                     children: [
-                      Icon(Icons.error_outline, size: 18, color: Colors.red.shade700),
+                      Icon(
+                        Icons.error_outline,
+                        size: 18,
+                        color: Colors.red.shade700,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -544,7 +565,8 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                             );
                           }).toList(),
                           onChanged: (v) {
-                            if (v != null) setState(() => _selectedSupplierId = v);
+                            if (v != null)
+                              setState(() => _selectedSupplierId = v);
                           },
                         ),
                         const SizedBox(height: 12),
@@ -574,7 +596,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                               child: InputDecorator(
                                 decoration: InputDecoration(
                                   labelText: 'Bill Date',
-                                  prefixIcon: const Icon(Icons.calendar_today_outlined),
+                                  prefixIcon: const Icon(
+                                    Icons.calendar_today_outlined,
+                                  ),
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(12),
                                   ),
@@ -602,7 +626,12 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                 ),
                               ),
                               items: _paymentModes
-                                  .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                                  .map(
+                                    (m) => DropdownMenuItem(
+                                      value: m,
+                                      child: Text(m),
+                                    ),
+                                  )
                                   .toList(),
                               onChanged: (v) {
                                 if (v != null) setState(() => _paymentMode = v);
@@ -621,12 +650,18 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                 ),
                               ),
                               items: _paymentStatuses
-                                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                                  .map(
+                                    (s) => DropdownMenuItem(
+                                      value: s,
+                                      child: Text(s),
+                                    ),
+                                  )
                                   .toList(),
                               onChanged: _hasRecordedPayments
                                   ? null
                                   : (v) {
-                                      if (v != null) setState(() => _paymentStatus = v);
+                                      if (v != null)
+                                        setState(() => _paymentStatus = v);
                                     },
                             ),
                           ),
@@ -673,7 +708,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                             color: AppTheme.surfaceContainerLow,
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                              color: AppTheme.outlineVariant.withValues(alpha: 0.7),
+                              color: AppTheme.outlineVariant.withValues(
+                                alpha: 0.7,
+                              ),
                             ),
                           ),
                           child: Column(
@@ -684,11 +721,13 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                   Expanded(
                                     child: _inventory.isNotEmpty
                                         ? DropdownButtonFormField<String>(
-                                            initialValue: _inventory.any(
-                                                    (inv) =>
-                                                        inv is Map &&
-                                                        inv['id']?.toString() ==
-                                                            li.itemId)
+                                            initialValue:
+                                                _inventory.any(
+                                                  (inv) =>
+                                                      inv is Map &&
+                                                      inv['id']?.toString() ==
+                                                          li.itemId,
+                                                )
                                                 ? li.itemId
                                                 : null,
                                             isExpanded: true,
@@ -696,30 +735,45 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                               labelText: 'Product',
                                               contentPadding:
                                                   const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 8,
-                                              ),
+                                                    horizontal: 10,
+                                                    vertical: 8,
+                                                  ),
                                               border: OutlineInputBorder(
                                                 borderRadius:
                                                     BorderRadius.circular(10),
                                               ),
                                             ),
-                                            items: _inventory.whereType<Map>().map((inv) {
-                                              final map = Map<String, dynamic>.from(inv);
-                                              final id = map['id']?.toString() ?? '';
+                                            items: _inventory.whereType<Map>().map((
+                                              inv,
+                                            ) {
+                                              final map =
+                                                  Map<String, dynamic>.from(
+                                                    inv,
+                                                  );
+                                              final id =
+                                                  map['id']?.toString() ?? '';
                                               final name =
-                                                  (map['name'] ?? map['item_name'] ?? 'Item')
+                                                  (map['name'] ??
+                                                          map['item_name'] ??
+                                                          'Item')
                                                       .toString();
                                               final cat =
-                                                  (map['category'] ?? map['primeCategory'] ?? '')
+                                                  (map['category'] ??
+                                                          map['primeCategory'] ??
+                                                          '')
                                                       .toString()
                                                       .trim();
                                               return DropdownMenuItem<String>(
                                                 value: id,
                                                 child: Text(
-                                                  cat.isNotEmpty ? '$name ($cat)' : name,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: const TextStyle(fontSize: 13),
+                                                  cat.isNotEmpty
+                                                      ? '$name ($cat)'
+                                                      : name,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 13,
+                                                  ),
                                                 ),
                                               );
                                             }).toList(),
@@ -727,13 +781,15 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                               if (val == null) return;
                                               for (final inv in _inventory) {
                                                 if (inv is Map &&
-                                                    inv['id']?.toString() == val) {
+                                                    inv['id']?.toString() ==
+                                                        val) {
                                                   setState(() {
                                                     li.itemId = val;
-                                                    li.itemName = (inv['name'] ??
-                                                            inv['item_name'] ??
-                                                            'Product')
-                                                        .toString();
+                                                    li.itemName =
+                                                        (inv['name'] ??
+                                                                inv['item_name'] ??
+                                                                'Product')
+                                                            .toString();
                                                   });
                                                   break;
                                                 }
@@ -760,7 +816,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                       tooltip: 'Remove item',
                                       onPressed: () {
                                         setState(() {
-                                          final removed = _lineItems.removeAt(idx);
+                                          final removed = _lineItems.removeAt(
+                                            idx,
+                                          );
                                           removed.dispose();
                                         });
                                       },
@@ -778,7 +836,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                         labelText: 'Size',
                                         isDense: true,
                                         border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(10),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
                                         ),
                                       ),
                                       onChanged: (v) => li.size = v,
@@ -792,7 +852,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                         labelText: 'Colour',
                                         isDense: true,
                                         border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(10),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
                                         ),
                                       ),
                                       onChanged: (v) => li.colour = v,
@@ -814,7 +876,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                         labelText: 'Qty',
                                         isDense: true,
                                         border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(10),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
                                         ),
                                       ),
                                       onChanged: (_) => setState(() {}),
@@ -826,8 +890,8 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                       controller: li.rateCtrl,
                                       keyboardType:
                                           const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
+                                            decimal: true,
+                                          ),
                                       inputFormatters: [
                                         FilteringTextInputFormatter.allow(
                                           RegExp(r'^\d*\.?\d{0,2}'),
@@ -837,7 +901,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                         labelText: 'Rate (₹)',
                                         isDense: true,
                                         border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(10),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
                                         ),
                                       ),
                                       onChanged: (_) => setState(() {}),
@@ -849,8 +915,8 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                       controller: li.discCtrl,
                                       keyboardType:
                                           const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
+                                            decimal: true,
+                                          ),
                                       inputFormatters: [
                                         FilteringTextInputFormatter.allow(
                                           RegExp(r'^\d*\.?\d{0,2}'),
@@ -860,7 +926,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                                         labelText: 'Disc (₹)',
                                         isDense: true,
                                         border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(10),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
                                         ),
                                       ),
                                       onChanged: (_) => setState(() {}),
@@ -894,7 +962,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                             child: TextFormField(
                               controller: _discountCtrl,
                               keyboardType:
-                                  const TextInputType.numberWithOptions(decimal: true),
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
                               inputFormatters: [
                                 FilteringTextInputFormatter.allow(
                                   RegExp(r'^\d*\.?\d{0,2}'),
@@ -914,7 +984,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                             child: TextFormField(
                               controller: _chargesCtrl,
                               keyboardType:
-                                  const TextInputType.numberWithOptions(decimal: true),
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
                               inputFormatters: [
                                 FilteringTextInputFormatter.allow(
                                   RegExp(r'^\d*\.?\d{0,2}'),
@@ -971,7 +1043,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                           color: AppTheme.surfaceContainerLow,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: AppTheme.outlineVariant.withValues(alpha: 0.7),
+                            color: AppTheme.outlineVariant.withValues(
+                              alpha: 0.7,
+                            ),
                           ),
                         ),
                         child: Row(
@@ -996,7 +1070,10 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                             ),
                             OutlinedButton.icon(
                               onPressed: _pickAttachment,
-                              icon: const Icon(Icons.upload_file_rounded, size: 16),
+                              icon: const Icon(
+                                Icons.upload_file_rounded,
+                                size: 16,
+                              ),
                               label: Text(
                                 _billUrl.isNotEmpty || _newBillFile != null
                                     ? 'Replace File'
@@ -1024,7 +1101,8 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                         controller: _reasonCtrl,
                         decoration: InputDecoration(
                           labelText: 'Reason for Edit (Audit Note)',
-                          hintText: 'e.g., Corrected supplier invoice rate / quantity',
+                          hintText:
+                              'e.g., Corrected supplier invoice rate / quantity',
                           prefixIcon: const Icon(Icons.history_edu_outlined),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -1065,4 +1143,3 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
     );
   }
 }
-

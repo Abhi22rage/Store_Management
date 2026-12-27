@@ -1,4 +1,4 @@
-// Supabase configuration — Smart Store
+// Supabase configuration — Smart Counter
 // Supports 1-line code toggle or CLI flag: --dart-define=ENV=dev / --dart-define=ENV=prod
 
 enum AppEnvironment { dev, prod }

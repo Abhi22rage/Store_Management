@@ -29,7 +29,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _isLoading = true;
 
   // Store Information
-  String _storeName = 'Smart Store';
+  String _storeName = 'Smart Counter';
   String _ownerName = '';
   String _storeAddress = 'Main Road, Sample City';
   String _storePhone = '+91 9876543210';
@@ -38,11 +38,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   // Account & Payment Settings
   String _merchantUpiId = 'smartdukan@okhdfcbank';
-  String _upiDisplayName = 'Smart Store';
+  String _upiDisplayName = 'Smart Counter';
   String _businessEmail = 'store@smartdukan.com';
   String _defaultPaymentMethod = 'UPI';
   String _gatewayStatus = 'ACTIVE';
-  String _accountHolderName = 'Smart Store Retail LLP';
+  String _accountHolderName = 'Smart Counter Retail LLP';
   String _bankName = 'HDFC Bank';
   String _accountNumber = '50200012345678';
   String _ifscCode = 'HDFC0001234';
@@ -69,7 +69,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // Printers & Hardware
   String _printerPaperSize = '58mm';
   bool _autoPrintReceipt = false;
-  String _receiptHeader = 'SMART STORE POS';
+  String _receiptHeader = 'SMART COUNTER POS';
   String _receiptFooter = 'Visit Again!';
 
   @override
@@ -142,7 +142,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         prefs?.getInt(key) ??
         fallback;
 
-    final storeName = pickString('store_name', 'Smart Store');
+    final storeName = pickString('store_name', 'Smart Counter');
     return {
       'store_name': storeName,
       'owner_name': pickString('owner_name', ''),
@@ -160,7 +160,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'gateway_status': pickString('gateway_status', 'ACTIVE'),
       'account_holder_name': pickString(
         'account_holder_name',
-        'Smart Store Retail LLP',
+        'Smart Counter Retail LLP',
       ),
       'bank_name': pickString('bank_name', 'HDFC Bank'),
       'account_number': pickString('account_number', '50200012345678'),
@@ -180,7 +180,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'session_timeout_minutes': pickInt('session_timeout_minutes', 30),
       'printer_paper_size': pickString('printer_paper_size', '58mm'),
       'auto_print_receipt': pickBool('auto_print_receipt', false),
-      'receipt_header': pickString('receipt_header', 'SMART STORE POS'),
+      'receipt_header': pickString('receipt_header', 'SMART COUNTER POS'),
       'receipt_footer': pickString('receipt_footer', 'Visit Again!'),
     };
   }
@@ -356,7 +356,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (context) => StatefulBuilder(
         builder: (context, setModalState) {
           final liveUpiId = upiCtrl.text.trim().isNotEmpty ? upiCtrl.text.trim() : 'smartdukan@okhdfcbank';
-          final livePayee = upiNameCtrl.text.trim().isNotEmpty ? upiNameCtrl.text.trim() : 'Smart Store';
+          final livePayee = upiNameCtrl.text.trim().isNotEmpty ? upiNameCtrl.text.trim() : 'Smart Counter';
           final liveTestQr = UpiPaymentService.buildUpiQrString(
             payeeVpa: liveUpiId,
             payeeName: livePayee,
@@ -688,7 +688,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           onChanged: (_) => setModalState(() {}),
                           decoration: InputDecoration(
                             labelText: 'UPI Display Name',
-                            hintText: 'e.g. Smart Store',
+                            hintText: 'e.g. Smart Counter',
                             labelStyle: GoogleFonts.inter(
                               fontSize: 12.5,
                               color: AppTheme.onSurfaceVariant,
@@ -1847,7 +1847,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(width: 10),
             Text(
-              'About Smart Dukan',
+              'About Smart Counter',
               style: GoogleFonts.outfit(
                 fontWeight: FontWeight.w700,
                 color: AppTheme.primary,
@@ -1858,14 +1858,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const CircleAvatar(
-              radius: 28,
-              backgroundColor: AppTheme.primary,
-              child: Icon(Icons.store_rounded, color: AppTheme.onPrimary, size: 28),
+            ClipOval(
+              child: Image.asset(
+                'assets/images/app_icon.png',
+                width: 64,
+                height: 64,
+                fit: BoxFit.cover,
+              ),
             ),
             const SizedBox(height: 12),
             Text(
-              'Smart Dukan POS',
+              'Smart Counter POS',
               style: GoogleFonts.manrope(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.primary),
             ),
             Text(
@@ -1894,7 +1897,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Smart Dukan is a modern retail POS and inventory system designed for high efficiency and seamless shop management.',
+              'Smart Counter is a modern retail POS and inventory system designed for high efficiency and seamless shop management.',
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(fontSize: 11, color: AppTheme.onSurfaceVariant),
             ),

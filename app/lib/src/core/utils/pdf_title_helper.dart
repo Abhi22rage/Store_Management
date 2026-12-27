@@ -7,7 +7,7 @@ import 'pdf_title_stub.dart'
 ///
 /// On Chrome/Chromium, `iframe.contentWindow.print()` for a PDF blob returns
 /// immediately while Print Preview opens asynchronously. Restoring the page
-/// title in a synchronous `finally` block reverts it to `'Smart Store'`
+/// title in a synchronous `finally` block reverts it to `'Smart Counter'`
 /// before Print Preview reads it for "Save as PDF". Instead, the title stays
 /// overridden until Print Preview closes (user interaction, focus return after
 /// blur, `afterprint`, or fallback timeout).

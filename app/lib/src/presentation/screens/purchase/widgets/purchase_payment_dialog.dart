@@ -79,7 +79,8 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
   String? _localError;
   bool _hasSubmitted = false;
 
-  double get _grandTotal => PurchaseUiHelpers.resolveGrandTotal(widget.purchase);
+  double get _grandTotal =>
+      PurchaseUiHelpers.resolveGrandTotal(widget.purchase);
   double get _remainingAmount =>
       PurchaseUiHelpers.resolveRemainingAmount(widget.purchase);
 
@@ -189,12 +190,13 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
       return;
     }
 
-    final refText =
-        (_isDigitalMode || _isChequeMode) ? _referenceController.text.trim() : null;
+    final refText = (_isDigitalMode || _isChequeMode)
+        ? _referenceController.text.trim()
+        : null;
     final remarksText =
         _paymentMode == 'Cash' && _remarksController.text.trim().isNotEmpty
-            ? _remarksController.text.trim()
-            : null;
+        ? _remarksController.text.trim()
+        : null;
 
     final now = DateTime.now();
     final paymentTimestamp = DateTime(
@@ -262,8 +264,8 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
                             color: (widget.isPartial
-                                    ? const Color(0xFFFEF3C7)
-                                    : const Color(0xFFDCFCE7)),
+                                ? const Color(0xFFFEF3C7)
+                                : const Color(0xFFDCFCE7)),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(
@@ -282,7 +284,9 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                widget.isPartial ? 'Partial Payment' : 'Pay Bill',
+                                widget.isPartial
+                                    ? 'Partial Payment'
+                                    : 'Pay Bill',
                                 style: GoogleFonts.outfit(
                                   fontSize: 18,
                                   fontWeight: FontWeight.w800,
@@ -301,7 +305,9 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                         ),
                         IconButton(
                           icon: const Icon(Icons.close_rounded),
-                          onPressed: isBusy ? null : () => Navigator.of(context).pop(false),
+                          onPressed: isBusy
+                              ? null
+                              : () => Navigator.of(context).pop(false),
                         ),
                       ],
                     ),
@@ -340,7 +346,9 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Text(
-                                widget.isPartial ? 'Remaining Balance' : 'Amount to Pay',
+                                widget.isPartial
+                                    ? 'Remaining Balance'
+                                    : 'Amount to Pay',
                                 style: GoogleFonts.inter(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
@@ -367,13 +375,18 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                     if (widget.isPartial) ...[
                       TextFormField(
                         controller: _amountController,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                         inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                          FilteringTextInputFormatter.allow(
+                            RegExp(r'^\d*\.?\d{0,2}'),
+                          ),
                         ],
                         decoration: InputDecoration(
                           labelText: 'Partial Payment Amount (₹) *',
-                          hintText: 'Max ₹${_remainingAmount.toStringAsFixed(2)}',
+                          hintText:
+                              'Max ₹${_remainingAmount.toStringAsFixed(2)}',
                           prefixText: '₹ ',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -381,7 +394,8 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                         ),
                         validator: (val) {
                           final raw = (val ?? '').trim();
-                          if (raw.isEmpty) return 'Enter partial payment amount';
+                          if (raw.isEmpty)
+                            return 'Enter partial payment amount';
                           final parsed = double.tryParse(raw);
                           if (parsed == null || parsed <= 0) {
                             return 'Enter a valid amount greater than 0';
@@ -402,7 +416,10 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                       child: InputDecorator(
                         decoration: InputDecoration(
                           labelText: 'Payment Date',
-                          prefixIcon: const Icon(Icons.calendar_today_outlined, size: 18),
+                          prefixIcon: const Icon(
+                            Icons.calendar_today_outlined,
+                            size: 18,
+                          ),
                           suffixIcon: const Icon(Icons.arrow_drop_down_rounded),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -425,7 +442,10 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                       initialValue: _paymentMode,
                       decoration: InputDecoration(
                         labelText: 'Payment Mode',
-                        prefixIcon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+                        prefixIcon: const Icon(
+                          Icons.account_balance_wallet_outlined,
+                          size: 18,
+                        ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -459,7 +479,8 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                         controller: _referenceController,
                         decoration: InputDecoration(
                           labelText: 'Transaction No. *',
-                          hintText: 'Enter $_paymentMode transaction / UTR number',
+                          hintText:
+                              'Enter $_paymentMode transaction / UTR number',
                           prefixIcon: const Icon(Icons.tag_rounded, size: 18),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -478,8 +499,8 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                         icon: Icon(
                           _proofFile != null
                               ? (_proofFile!.name.toLowerCase().endsWith('.pdf')
-                                  ? Icons.picture_as_pdf_outlined
-                                  : Icons.image_outlined)
+                                    ? Icons.picture_as_pdf_outlined
+                                    : Icons.image_outlined)
                               : Icons.upload_file_rounded,
                           size: 18,
                         ),
@@ -490,7 +511,10 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
@@ -499,7 +523,10 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                       if (_proofFile != null) ...[
                         const SizedBox(height: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                           decoration: BoxDecoration(
                             color: AppTheme.surfaceContainerLow,
                             borderRadius: BorderRadius.circular(10),
@@ -512,7 +539,10 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                                     ? Icons.picture_as_pdf_rounded
                                     : Icons.image_rounded,
                                 size: 18,
-                                color: _proofFile!.name.toLowerCase().endsWith('.pdf')
+                                color:
+                                    _proofFile!.name.toLowerCase().endsWith(
+                                      '.pdf',
+                                    )
                                     ? Colors.red.shade700
                                     : AppTheme.primary,
                               ),
@@ -550,7 +580,10 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                         decoration: InputDecoration(
                           labelText: 'Cheque No. *',
                           hintText: 'Enter cheque number',
-                          prefixIcon: const Icon(Icons.receipt_outlined, size: 18),
+                          prefixIcon: const Icon(
+                            Icons.receipt_outlined,
+                            size: 18,
+                          ),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),

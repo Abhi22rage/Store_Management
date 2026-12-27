@@ -32,13 +32,11 @@ class AddPurchaseScreen extends StatefulWidget {
     var maxSerial = 0;
     for (final raw in existingPurchases) {
       if (raw is! Map) continue;
-      final inv = (raw['purchaseNumber'] ??
-              raw['invoiceNo'] ??
-              raw['invoice_no'] ??
-              '')
-          .toString()
-          .trim()
-          .toUpperCase();
+      final inv =
+          (raw['purchaseNumber'] ?? raw['invoiceNo'] ?? raw['invoice_no'] ?? '')
+              .toString()
+              .trim()
+              .toUpperCase();
       if (!inv.startsWith(prefix)) continue;
       final suffix = inv.substring(prefix.length);
       final match = RegExp(r'^(\d+)$').firstMatch(suffix);
@@ -97,7 +95,8 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
   String _paymentMethod = 'Cash';
   String _paymentStatus = 'Unpaid'; // 'Unpaid', 'Paid', 'Partial'
   double _partialAmount = 0.0;
-  final TextEditingController _partialAmountController = TextEditingController();
+  final TextEditingController _partialAmountController =
+      TextEditingController();
 
   List<dynamic> _inventoryItems = [];
   bool _isLoadingInventory = true;
@@ -215,7 +214,11 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
             if (rawSizes is List) {
               vMap['sizes'] = rawSizes
                   .where((s) => s is Map || s is VariantSize)
-                  .map((s) => s is VariantSize ? s.toJson() : Map<String, dynamic>.from(s as Map))
+                  .map(
+                    (s) => s is VariantSize
+                        ? s.toJson()
+                        : Map<String, dynamic>.from(s as Map),
+                  )
                   .toList();
             } else {
               vMap['sizes'] = <dynamic>[];
@@ -265,8 +268,11 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
   }
 
   String _formatProductLabel(dynamic inv) {
-    final name = (inv['name'] ?? inv['item_name'] ?? 'Product').toString().trim();
-    final cat = inv['category'] ??
+    final name = (inv['name'] ?? inv['item_name'] ?? 'Product')
+        .toString()
+        .trim();
+    final cat =
+        inv['category'] ??
         inv['category_name'] ??
         (inv['categories'] is Map ? inv['categories']['name'] : null) ??
         inv['primeCategory'] ??
@@ -306,9 +312,12 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
         break;
       }
     }
-    final cat = matchMap['category'] ??
+    final cat =
+        matchMap['category'] ??
         matchMap['category_name'] ??
-        (matchMap['categories'] is Map ? matchMap['categories']['name'] : null) ??
+        (matchMap['categories'] is Map
+            ? matchMap['categories']['name']
+            : null) ??
         matchMap['primeCategory'] ??
         '';
 
@@ -337,7 +346,8 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
     setState(() {
       final item = _lineItems[index];
       item['itemId'] = cleanVal;
-      item['itemName'] = (matchMap['name'] ?? matchMap['item_name'] ?? 'Product').toString();
+      item['itemName'] =
+          (matchMap['name'] ?? matchMap['item_name'] ?? 'Product').toString();
       item['category'] = cat.toString();
       item['variants'] = variants;
       item['selectedVariant'] = defaultVariant;
@@ -411,11 +421,7 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
       final mime = ext == 'pdf'
           ? 'application/pdf'
           : 'image/${ext == 'jpg' ? 'jpeg' : ext}';
-      final xFile = XFile.fromData(
-        bytes,
-        name: file.name,
-        mimeType: mime,
-      );
+      final xFile = XFile.fromData(bytes, name: file.name, mimeType: mime);
       if (mounted) {
         setState(() => _billFile = xFile);
       }
@@ -454,8 +460,9 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
       existingPurchases: existingPurchases,
     );
 
-    final String? resolvedSupplierId =
-        _selectedSupplierId == _noSupplierValue ? null : _selectedSupplierId;
+    final String? resolvedSupplierId = _selectedSupplierId == _noSupplierValue
+        ? null
+        : _selectedSupplierId;
 
     final purchasePayload = {
       'supplierId': resolvedSupplierId,
@@ -570,11 +577,7 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
     );
   }
 
-  Widget _buildStripHeader(
-    IconData icon,
-    String title, {
-    Widget? trailing,
-  }) {
+  Widget _buildStripHeader(IconData icon, String title, {Widget? trailing}) {
     return Row(
       children: [
         Container(
@@ -769,10 +772,9 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
             ...state.suppliers.map((s) {
               final id = s['id']?.toString() ?? '';
               final name = (s['name'] ?? '').toString().trim();
-              final business =
-                  (s['businessName'] ?? s['business_name'] ?? '')
-                      .toString()
-                      .trim();
+              final business = (s['businessName'] ?? s['business_name'] ?? '')
+                  .toString()
+                  .trim();
               final label = business.isNotEmpty
                   ? (name.isNotEmpty ? '$business ($name)' : business)
                   : (name.isNotEmpty ? name : 'Supplier');
@@ -1041,10 +1043,7 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 9,
-                  vertical: 4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
                   color: AppTheme.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(20),
@@ -1089,262 +1088,152 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
           ),
         ),
         const SizedBox(height: 14),
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _lineItems.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final item = _lineItems[index];
-              final List<ItemVariant> variants =
-                  (item['variants'] as List<ItemVariant>?) ?? [];
-              final ItemVariant? selectedVariant =
-                  item['selectedVariant'] as ItemVariant?;
-              final List<VariantSize> availableSizes =
-                  selectedVariant?.sizes ?? [];
-              final VariantSize? selectedSize =
-                  item['selectedSize'] as VariantSize?;
-              final bool hasVariants = variants.isNotEmpty;
+        ListView.separated(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: _lineItems.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 12),
+          itemBuilder: (context, index) {
+            final item = _lineItems[index];
+            final List<ItemVariant> variants =
+                (item['variants'] as List<ItemVariant>?) ?? [];
+            final ItemVariant? selectedVariant =
+                item['selectedVariant'] as ItemVariant?;
+            final List<VariantSize> availableSizes =
+                selectedVariant?.sizes ?? [];
+            final VariantSize? selectedSize =
+                item['selectedSize'] as VariantSize?;
+            final bool hasVariants = variants.isNotEmpty;
 
-              final productItems = _buildProductDropdownItems();
-              final currentItemId = item['itemId']?.toString().trim();
-              final safeSelectedItemId = (currentItemId != null &&
-                      productItems.any((e) => e.value == currentItemId))
-                  ? currentItemId
-                  : null;
+            final productItems = _buildProductDropdownItems();
+            final currentItemId = item['itemId']?.toString().trim();
+            final safeSelectedItemId =
+                (currentItemId != null &&
+                    productItems.any((e) => e.value == currentItemId))
+                ? currentItemId
+                : null;
 
-              return Container(
-                key: ValueKey('purchase_line_${item['id']}'),
-                padding: EdgeInsets.all(isMobile ? 12 : 14),
-                decoration: BoxDecoration(
-                  color: AppTheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AppTheme.outlineVariant.withValues(alpha: 0.8),
-                  ),
+            return Container(
+              key: ValueKey('purchase_line_${item['id']}'),
+              padding: EdgeInsets.all(isMobile ? 12 : 14),
+              decoration: BoxDecoration(
+                color: AppTheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppTheme.outlineVariant.withValues(alpha: 0.8),
                 ),
-                child: isMobile
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.primary,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  '#${index + 1}',
-                                  style: GoogleFonts.inter(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 11,
-                                    color: Colors.white,
-                                  ),
+              ),
+              child: isMobile
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primary,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '#${index + 1}',
+                                style: GoogleFonts.inter(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11,
+                                  color: Colors.white,
                                 ),
                               ),
-                              const SizedBox(width: 8),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey(
+                                  'mob_prod_${item['id']}_${safeSelectedItemId ?? 'none'}',
+                                ),
+                                initialValue: safeSelectedItemId,
+                                decoration: _modernDecoration(
+                                  hintText: 'Select Product *',
+                                  fillColor: Colors.white,
+                                  radius: 12,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                ),
+                                isExpanded: true,
+                                items: productItems,
+                                onChanged: (val) =>
+                                    _onProductChanged(index, val),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.delete_outline,
+                                size: 20,
+                                color: Colors.red,
+                              ),
+                              onPressed: () => _removeLineItem(index),
+                              tooltip: 'Remove item',
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        if (hasVariants) ...[
+                          Row(
+                            children: [
                               Expanded(
-                                child: DropdownButtonFormField<String>(
-                                  key: ValueKey('mob_prod_${item['id']}_${safeSelectedItemId ?? 'none'}'),
-                                  initialValue: safeSelectedItemId,
+                                flex: 1,
+                                child: DropdownButtonFormField<ItemVariant>(
+                                  key: ValueKey(
+                                    'mob_var_${index}_${selectedVariant?.id ?? "none"}',
+                                  ),
+                                  initialValue:
+                                      variants.contains(selectedVariant)
+                                      ? selectedVariant
+                                      : variants.first,
                                   decoration: _modernDecoration(
-                                    hintText: 'Select Product *',
+                                    labelText: 'Variant',
                                     fillColor: Colors.white,
                                     radius: 12,
                                     contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
+                                      horizontal: 10,
                                       vertical: 10,
                                     ),
                                   ),
                                   isExpanded: true,
-                                  items: productItems,
-                                  onChanged: (val) =>
-                                      _onProductChanged(index, val),
-                                ),
-                              ),
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  size: 20,
-                                  color: Colors.red,
-                                ),
-                                onPressed: () => _removeLineItem(index),
-                                tooltip: 'Remove item',
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          if (hasVariants) ...[
-                            Row(
-                              children: [
-                                Expanded(
-                                  flex: 1,
-                                  child: DropdownButtonFormField<ItemVariant>(
-                                    key: ValueKey(
-                                      'mob_var_${index}_${selectedVariant?.id ?? "none"}',
-                                    ),
-                                    initialValue:
-                                        variants.contains(selectedVariant)
-                                        ? selectedVariant
-                                        : variants.first,
-                                    decoration: _modernDecoration(
-                                      labelText: 'Variant',
-                                      fillColor: Colors.white,
-                                      radius: 12,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 10,
-                                          ),
-                                    ),
-                                    isExpanded: true,
-                                    items: variants.map((v) {
-                                      return DropdownMenuItem<ItemVariant>(
-                                        value: v,
-                                        child: Text(
-                                          v.color.isNotEmpty
-                                              ? v.color
-                                              : 'Default',
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontSize: 13),
-                                        ),
-                                      );
-                                    }).toList(),
-                                    onChanged: (v) =>
-                                        _onVariantChanged(index, v),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  flex: 1,
-                                  child: DropdownButtonFormField<VariantSize>(
-                                    key: ValueKey(
-                                      'mob_sz_${index}_${selectedSize?.id ?? "none"}',
-                                    ),
-                                    initialValue:
-                                        availableSizes.contains(selectedSize)
-                                        ? selectedSize
-                                        : (availableSizes.isNotEmpty
-                                              ? availableSizes.first
-                                              : null),
-                                    decoration: _modernDecoration(
-                                      labelText: 'Size',
-                                      fillColor: Colors.white,
-                                      radius: 12,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 10,
-                                          ),
-                                    ),
-                                    isExpanded: true,
-                                    items: availableSizes.map((sz) {
-                                      return DropdownMenuItem<VariantSize>(
-                                        value: sz,
-                                        child: Text(
-                                          'Size: ${sz.size}',
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontSize: 13),
-                                        ),
-                                      );
-                                    }).toList(),
-                                    onChanged: (sz) =>
-                                        _onSizeChanged(index, sz),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                          ] else ...[
-                            Row(
-                              children: [
-                                Expanded(
-                                  flex: 1,
-                                  child: TextFormField(
-                                    controller:
-                                        item['sizeCtrl']
-                                            as TextEditingController?,
-                                    decoration: _modernDecoration(
-                                      labelText: 'Size',
-                                      fillColor: Colors.white,
-                                      radius: 12,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 10,
-                                          ),
-                                    ),
-                                    onChanged: (val) =>
-                                        item['size'] = val.trim(),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  flex: 1,
-                                  child: TextFormField(
-                                    controller:
-                                        item['colourCtrl']
-                                            as TextEditingController?,
-                                    decoration: _modernDecoration(
-                                      labelText: 'Colour',
-                                      fillColor: Colors.white,
-                                      radius: 12,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 10,
-                                          ),
-                                    ),
-                                    onChanged: (val) =>
-                                        item['colour'] = val.trim(),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                          ],
-                          Row(
-                            children: [
-                              Expanded(
-                                flex: 2,
-                                child: TextFormField(
-                                  controller:
-                                      item['qtyCtrl'] as TextEditingController?,
-                                  keyboardType: TextInputType.number,
-                                  decoration: _modernDecoration(
-                                    labelText: 'Qty',
-                                    fillColor: Colors.white,
-                                    radius: 12,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 10,
-                                    ),
-                                  ),
-                                  onChanged: (val) {
-                                    item['quantity'] =
-                                        int.tryParse(val.trim()) ?? 1;
-                                    _updateLineItemTotal(index);
-                                  },
+                                  items: variants.map((v) {
+                                    return DropdownMenuItem<ItemVariant>(
+                                      value: v,
+                                      child: Text(
+                                        v.color.isNotEmpty
+                                            ? v.color
+                                            : 'Default',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 13),
+                                      ),
+                                    );
+                                  }).toList(),
+                                  onChanged: (v) => _onVariantChanged(index, v),
                                 ),
                               ),
                               const SizedBox(width: 8),
                               Expanded(
-                                flex: 3,
-                                child: TextFormField(
-                                  controller:
-                                      item['rateCtrl']
-                                          as TextEditingController?,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
+                                flex: 1,
+                                child: DropdownButtonFormField<VariantSize>(
+                                  key: ValueKey(
+                                    'mob_sz_${index}_${selectedSize?.id ?? "none"}',
+                                  ),
+                                  initialValue:
+                                      availableSizes.contains(selectedSize)
+                                      ? selectedSize
+                                      : (availableSizes.isNotEmpty
+                                            ? availableSizes.first
+                                            : null),
                                   decoration: _modernDecoration(
-                                    labelText: 'Rate ₹',
+                                    labelText: 'Size',
                                     fillColor: Colors.white,
                                     radius: 12,
                                     contentPadding: const EdgeInsets.symmetric(
@@ -1352,73 +1241,78 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                                       vertical: 10,
                                     ),
                                   ),
-                                  onChanged: (val) {
-                                    item['unitPrice'] =
-                                        double.tryParse(val.trim()) ?? 0.0;
-                                    _updateLineItemTotal(index);
-                                  },
+                                  isExpanded: true,
+                                  items: availableSizes.map((sz) {
+                                    return DropdownMenuItem<VariantSize>(
+                                      value: sz,
+                                      child: Text(
+                                        'Size: ${sz.size}',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 13),
+                                      ),
+                                    );
+                                  }).toList(),
+                                  onChanged: (sz) => _onSizeChanged(index, sz),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 10),
+                        ] else ...[
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              Text(
-                                'Item Total: ',
-                                style: GoogleFonts.inter(
-                                  fontSize: 12,
-                                  color: AppTheme.onSurfaceVariant,
+                              Expanded(
+                                flex: 1,
+                                child: TextFormField(
+                                  controller:
+                                      item['sizeCtrl']
+                                          as TextEditingController?,
+                                  decoration: _modernDecoration(
+                                    labelText: 'Size',
+                                    fillColor: Colors.white,
+                                    radius: 12,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 10,
+                                    ),
+                                  ),
+                                  onChanged: (val) => item['size'] = val.trim(),
                                 ),
                               ),
-                              Text(
-                                '₹${((item['subtotal'] as num?)?.toDouble() ?? 0.0).toStringAsFixed(2)}',
-                                style: GoogleFonts.outfit(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
-                                  color: AppTheme.primary,
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 1,
+                                child: TextFormField(
+                                  controller:
+                                      item['colourCtrl']
+                                          as TextEditingController?,
+                                  decoration: _modernDecoration(
+                                    labelText: 'Colour',
+                                    fillColor: Colors.white,
+                                    radius: 12,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 10,
+                                    ),
+                                  ),
+                                  onChanged: (val) =>
+                                      item['colour'] = val.trim(),
                                 ),
                               ),
                             ],
                           ),
+                          const SizedBox(height: 10),
                         ],
-                      )
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: DropdownButtonFormField<String>(
-                              key: ValueKey('web_prod_${item['id']}_${safeSelectedItemId ?? 'none'}'),
-                              initialValue: safeSelectedItemId,
-                              decoration: _modernDecoration(
-                                hintText: 'Select Product *',
-                                fillColor: Colors.white,
-                                radius: 12,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ),
-                              ),
-                              isExpanded: true,
-                              items: productItems,
-                              onChanged: (val) => _onProductChanged(index, val),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          if (hasVariants) ...[
-                            SizedBox(
-                              width: 110,
-                              child: DropdownButtonFormField<ItemVariant>(
-                                key: ValueKey(
-                                  'web_var_${index}_${selectedVariant?.id ?? "none"}',
-                                ),
-                                initialValue: variants.contains(selectedVariant)
-                                    ? selectedVariant
-                                    : variants.first,
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: TextFormField(
+                                controller:
+                                    item['qtyCtrl'] as TextEditingController?,
+                                keyboardType: TextInputType.number,
                                 decoration: _modernDecoration(
-                                  hintText: 'Variant',
+                                  labelText: 'Qty',
                                   fillColor: Colors.white,
                                   radius: 12,
                                   contentPadding: const EdgeInsets.symmetric(
@@ -1426,64 +1320,25 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                                     vertical: 10,
                                   ),
                                 ),
-                                isExpanded: true,
-                                items: variants.map((v) {
-                                  return DropdownMenuItem<ItemVariant>(
-                                    value: v,
-                                    child: Text(
-                                      v.color.isNotEmpty ? v.color : 'Default',
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 13),
-                                    ),
-                                  );
-                                }).toList(),
-                                onChanged: (v) => _onVariantChanged(index, v),
+                                onChanged: (val) {
+                                  item['quantity'] =
+                                      int.tryParse(val.trim()) ?? 1;
+                                  _updateLineItemTotal(index);
+                                },
                               ),
                             ),
                             const SizedBox(width: 8),
-                            SizedBox(
-                              width: 100,
-                              child: DropdownButtonFormField<VariantSize>(
-                                key: ValueKey(
-                                  'web_sz_${index}_${selectedSize?.id ?? "none"}',
-                                ),
-                                initialValue:
-                                    availableSizes.contains(selectedSize)
-                                    ? selectedSize
-                                    : (availableSizes.isNotEmpty
-                                          ? availableSizes.first
-                                          : null),
-                                decoration: _modernDecoration(
-                                  hintText: 'Size',
-                                  fillColor: Colors.white,
-                                  radius: 12,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 10,
-                                  ),
-                                ),
-                                isExpanded: true,
-                                items: availableSizes.map((sz) {
-                                  return DropdownMenuItem<VariantSize>(
-                                    value: sz,
-                                    child: Text(
-                                      sz.size,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 13),
+                            Expanded(
+                              flex: 3,
+                              child: TextFormField(
+                                controller:
+                                    item['rateCtrl'] as TextEditingController?,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
                                     ),
-                                  );
-                                }).toList(),
-                                onChanged: (sz) => _onSizeChanged(index, sz),
-                              ),
-                            ),
-                          ] else ...[
-                            SizedBox(
-                              width: 80,
-                              child: TextFormField(
-                                controller:
-                                    item['sizeCtrl'] as TextEditingController?,
                                 decoration: _modernDecoration(
-                                  hintText: 'Size',
+                                  labelText: 'Rate ₹',
                                   fillColor: Colors.white,
                                   radius: 12,
                                   contentPadding: const EdgeInsets.symmetric(
@@ -1491,38 +1346,75 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                                     vertical: 10,
                                   ),
                                 ),
-                                onChanged: (val) => item['size'] = val.trim(),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            SizedBox(
-                              width: 90,
-                              child: TextFormField(
-                                controller:
-                                    item['colourCtrl']
-                                        as TextEditingController?,
-                                decoration: _modernDecoration(
-                                  hintText: 'Colour',
-                                  fillColor: Colors.white,
-                                  radius: 12,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 10,
-                                  ),
-                                ),
-                                onChanged: (val) => item['colour'] = val.trim(),
+                                onChanged: (val) {
+                                  item['unitPrice'] =
+                                      double.tryParse(val.trim()) ?? 0.0;
+                                  _updateLineItemTotal(index);
+                                },
                               ),
                             ),
                           ],
-                          const SizedBox(width: 8),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Text(
+                              'Item Total: ',
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                color: AppTheme.onSurfaceVariant,
+                              ),
+                            ),
+                            Text(
+                              '₹${((item['subtotal'] as num?)?.toDouble() ?? 0.0).toStringAsFixed(2)}',
+                              style: GoogleFonts.outfit(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                                color: AppTheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey(
+                              'web_prod_${item['id']}_${safeSelectedItemId ?? 'none'}',
+                            ),
+                            initialValue: safeSelectedItemId,
+                            decoration: _modernDecoration(
+                              hintText: 'Select Product *',
+                              fillColor: Colors.white,
+                              radius: 12,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                            ),
+                            isExpanded: true,
+                            items: productItems,
+                            onChanged: (val) => _onProductChanged(index, val),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (hasVariants) ...[
                           SizedBox(
-                            width: 70,
-                            child: TextFormField(
-                              controller:
-                                  item['qtyCtrl'] as TextEditingController?,
-                              keyboardType: TextInputType.number,
+                            width: 110,
+                            child: DropdownButtonFormField<ItemVariant>(
+                              key: ValueKey(
+                                'web_var_${index}_${selectedVariant?.id ?? "none"}',
+                              ),
+                              initialValue: variants.contains(selectedVariant)
+                                  ? selectedVariant
+                                  : variants.first,
                               decoration: _modernDecoration(
-                                hintText: 'Qty',
+                                hintText: 'Variant',
                                 fillColor: Colors.white,
                                 radius: 12,
                                 contentPadding: const EdgeInsets.symmetric(
@@ -1530,65 +1422,166 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                                   vertical: 10,
                                 ),
                               ),
-                              onChanged: (val) {
-                                item['quantity'] =
-                                    int.tryParse(val.trim()) ?? 1;
-                                _updateLineItemTotal(index);
-                              },
+                              isExpanded: true,
+                              items: variants.map((v) {
+                                return DropdownMenuItem<ItemVariant>(
+                                  value: v,
+                                  child: Text(
+                                    v.color.isNotEmpty ? v.color : 'Default',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                );
+                              }).toList(),
+                              onChanged: (v) => _onVariantChanged(index, v),
                             ),
                           ),
                           const SizedBox(width: 8),
                           SizedBox(
-                            width: 95,
-                            child: TextFormField(
-                              controller:
-                                  item['rateCtrl'] as TextEditingController?,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
+                            width: 100,
+                            child: DropdownButtonFormField<VariantSize>(
+                              key: ValueKey(
+                                'web_sz_${index}_${selectedSize?.id ?? "none"}',
+                              ),
+                              initialValue:
+                                  availableSizes.contains(selectedSize)
+                                  ? selectedSize
+                                  : (availableSizes.isNotEmpty
+                                        ? availableSizes.first
+                                        : null),
                               decoration: _modernDecoration(
-                                hintText: 'Rate ₹',
+                                hintText: 'Size',
                                 fillColor: Colors.white,
                                 radius: 12,
                                 contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
+                                  horizontal: 10,
                                   vertical: 10,
                                 ),
                               ),
-                              onChanged: (val) {
-                                item['unitPrice'] =
-                                    double.tryParse(val.trim()) ?? 0.0;
-                                _updateLineItemTotal(index);
-                              },
+                              isExpanded: true,
+                              items: availableSizes.map((sz) {
+                                return DropdownMenuItem<VariantSize>(
+                                  value: sz,
+                                  child: Text(
+                                    sz.size,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                );
+                              }).toList(),
+                              onChanged: (sz) => _onSizeChanged(index, sz),
+                            ),
+                          ),
+                        ] else ...[
+                          SizedBox(
+                            width: 80,
+                            child: TextFormField(
+                              controller:
+                                  item['sizeCtrl'] as TextEditingController?,
+                              decoration: _modernDecoration(
+                                hintText: 'Size',
+                                fillColor: Colors.white,
+                                radius: 12,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 10,
+                                ),
+                              ),
+                              onChanged: (val) => item['size'] = val.trim(),
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Container(
-                            width: 100,
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            alignment: Alignment.centerRight,
-                            child: Text(
-                              '₹${((item['subtotal'] as num?)?.toDouble() ?? 0.0).toStringAsFixed(2)}',
-                              style: GoogleFonts.outfit(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
+                          SizedBox(
+                            width: 90,
+                            child: TextFormField(
+                              controller:
+                                  item['colourCtrl'] as TextEditingController?,
+                              decoration: _modernDecoration(
+                                hintText: 'Colour',
+                                fillColor: Colors.white,
+                                radius: 12,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 10,
+                                ),
                               ),
+                              onChanged: (val) => item['colour'] = val.trim(),
                             ),
-                          ),
-                          IconButton(
-                            icon: const Icon(
-                              Icons.delete_outline,
-                              size: 20,
-                              color: Colors.red,
-                            ),
-                            onPressed: () => _removeLineItem(index),
                           ),
                         ],
-                      ),
-              );
-            },
-          ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 70,
+                          child: TextFormField(
+                            controller:
+                                item['qtyCtrl'] as TextEditingController?,
+                            keyboardType: TextInputType.number,
+                            decoration: _modernDecoration(
+                              hintText: 'Qty',
+                              fillColor: Colors.white,
+                              radius: 12,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 10,
+                              ),
+                            ),
+                            onChanged: (val) {
+                              item['quantity'] = int.tryParse(val.trim()) ?? 1;
+                              _updateLineItemTotal(index);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 95,
+                          child: TextFormField(
+                            controller:
+                                item['rateCtrl'] as TextEditingController?,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: _modernDecoration(
+                              hintText: 'Rate ₹',
+                              fillColor: Colors.white,
+                              radius: 12,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 10,
+                              ),
+                            ),
+                            onChanged: (val) {
+                              item['unitPrice'] =
+                                  double.tryParse(val.trim()) ?? 0.0;
+                              _updateLineItemTotal(index);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          width: 100,
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            '₹${((item['subtotal'] as num?)?.toDouble() ?? 0.0).toStringAsFixed(2)}',
+                            style: GoogleFonts.outfit(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            size: 20,
+                            color: Colors.red,
+                          ),
+                          onPressed: () => _removeLineItem(index),
+                        ),
+                      ],
+                    ),
+            );
+          },
+        ),
       ],
     );
   }
@@ -1597,10 +1590,7 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
     final chargesSection = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildStripHeader(
-          Icons.tune_rounded,
-          'TOTAL CHARGES & REMARKS',
-        ),
+        _buildStripHeader(Icons.tune_rounded, 'TOTAL CHARGES & REMARKS'),
         const SizedBox(height: 14),
         Row(
           children: [
@@ -1630,8 +1620,10 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                 ),
                 decoration: _modernDecoration(
                   labelText: 'Freight / Charges (₹)',
-                  prefixIcon:
-                      const Icon(Icons.local_shipping_outlined, size: 18),
+                  prefixIcon: const Icon(
+                    Icons.local_shipping_outlined,
+                    size: 18,
+                  ),
                 ),
                 onChanged: (val) {
                   setState(

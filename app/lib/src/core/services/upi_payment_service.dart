@@ -187,7 +187,7 @@ class UpiPaymentService {
     // Check local preferences first
     String upiId = prefs.getString('merchant_upi_id') ?? '';
     String upiName = prefs.getString('upi_display_name') ?? '';
-    String storeName = prefs.getString('store_name') ?? 'Smart Store';
+    String storeName = prefs.getString('store_name') ?? 'Smart Counter';
     String gatewayStatus = prefs.getString('gateway_status') ?? 'DEMO';
 
     // Fallback to Supabase remote settings if not found locally

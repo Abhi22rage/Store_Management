@@ -335,7 +335,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
           e.toString().contains('Connection refused') ||
           e.toString().contains('SocketException')) {
         errorMessage =
-            'Unable to connect to Smart Store cloud. Please check your internet connection and refresh.';
+            'Unable to connect to Smart Counter cloud. Please check your internet connection and refresh.';
       }
       emit(DashboardError(errorMessage));
     }

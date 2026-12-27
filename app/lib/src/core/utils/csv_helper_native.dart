@@ -11,7 +11,7 @@ void downloadCSV({required String content, required String filename}) async {
     await file.writeAsString(content, flush: true);
 
     final xFile = XFile(filePath, mimeType: 'text/csv');
-    await SharePlus.instance.share(ShareParams(files: [xFile], subject: 'Smart Store Export'));
+    await SharePlus.instance.share(ShareParams(files: [xFile], subject: 'Smart Counter Export'));
   } catch (e) {
     debugPrint('Native CSV download failed: $e');
     throw Exception('Failed to export CSV: $e');

@@ -1,11 +1,11 @@
 {
-    "name": "smart_store",
-    "short_name": "smart_store",
+    "name": "Smart Counter",
+    "short_name": "Smart Counter",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Smart Counter — retail POS, inventory, purchasing, and analytics platform.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

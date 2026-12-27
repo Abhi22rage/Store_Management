@@ -473,7 +473,7 @@ class _ManualSaleScreenState extends State<ManualSaleScreen> {
         builder: (ctx) => UpiPaymentDialog(
           invoiceNumber: _invoiceNumber,
           payableAmount: _grandTotal,
-          storeName: merchantConfig['upiName'] ?? 'Smart Store',
+          storeName: merchantConfig['upiName'] ?? 'Smart Counter',
           merchantUpiId: merchantConfig['upiId'] ?? 'smartdukan@okhdfcbank',
           isSandbox: merchantConfig['gatewayStatus'] == 'SANDBOX',
         ),
@@ -606,7 +606,7 @@ class _ManualSaleScreenState extends State<ManualSaleScreen> {
   void _showFinalInvoiceDialog(Map<String, dynamic> sale) async {
     final prefs = await SharedPreferences.getInstance();
     final storeDetails = {
-      'store_name': prefs.getString('store_name') ?? 'Smart Store',
+      'store_name': prefs.getString('store_name') ?? 'Smart Counter',
       'owner_name': prefs.getString('owner_name') ?? '',
       'store_address': prefs.getString('store_address') ?? '',
       'store_phone': prefs.getString('store_phone') ?? '',

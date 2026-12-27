@@ -32,7 +32,7 @@ class _InvoiceReceiptDialogState extends State<InvoiceReceiptDialog> {
     final sale = widget.saleData;
     final store = widget.storeDetails;
 
-    final storeName = (store?['store_name'] ?? store?['storeName'] ?? 'Smart Store').toString();
+    final storeName = (store?['store_name'] ?? store?['storeName'] ?? 'Smart Counter').toString();
     final storeAddress = (store?['store_address'] ?? store?['address'] ?? '').toString();
     final storePhone = (store?['store_phone'] ?? store?['phone'] ?? '').toString();
     final storeGstin = (store?['store_gstin'] ?? store?['gstin'] ?? '').toString().trim();

@@ -108,6 +108,39 @@ void main() {
         expect(find.text(m), findsOneWidget);
       }
     });
+
+    testWidgets('shows Y-axis labels in steps of 1k (0, 1k, 2k, 3k)', (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          SalesTrendLineChart(
+            trend: const [
+              AnalyticsTrendPoint(bucketDate: '2026-12-08', label: '08 Dec', revenue: 820),
+              AnalyticsTrendPoint(bucketDate: '2026-12-16', label: '16 Dec', revenue: 1700),
+              AnalyticsTrendPoint(bucketDate: '2026-12-23', label: '23 Dec', revenue: 2450),
+            ],
+            granularity: AnalyticsGranularity.day,
+            onGranularityChanged: (_) {},
+          ),
+        ),
+      );
+
+      expect(find.text('0'), findsOneWidget);
+      expect(find.text('1k'), findsOneWidget);
+      expect(find.text('2k'), findsOneWidget);
+      expect(find.text('3k'), findsOneWidget);
+      expect(find.text('2.0k'), findsNothing);
+    });
+
+    test('computeYAxis keeps 1k steps up to 6k and scales cleanly above', () {
+      expect(SalesTrendLineChart.computeYAxis(820), (yMax: 1000.0, step: 1000.0));
+      expect(SalesTrendLineChart.computeYAxis(1700), (yMax: 2000.0, step: 1000.0));
+      expect(SalesTrendLineChart.computeYAxis(5400), (yMax: 6000.0, step: 1000.0));
+      expect(SalesTrendLineChart.computeYAxis(8500), (yMax: 10000.0, step: 2000.0));
+      expect(SalesTrendLineChart.formatAxisLabel(1000), '1k');
+      expect(SalesTrendLineChart.formatAxisLabel(2000), '2k');
+      expect(SalesTrendLineChart.formatAxisLabel(3000), '3k');
+      expect(SalesTrendLineChart.formatAxisLabel(100000), '1L');
+    });
   });
 
   group('RankingListCard', () {

@@ -53,6 +53,51 @@ class SalesTrendLineChart extends StatefulWidget {
     }
   }
 
+  static const List<double> _yAxisSteps = [
+    1000,
+    2000,
+    5000,
+    10000,
+    20000,
+    25000,
+    50000,
+    100000,
+    200000,
+    500000,
+    1000000,
+  ];
+
+  /// Computes a clean Y-axis `(yMax, step)` using gaps of 1,000 up to ₹6,000
+  /// and scaling to clean round multiples of 1,000 beyond that so labels stay
+  /// readable.
+  static ({double yMax, double step}) computeYAxis(double maxRevenue) {
+    if (maxRevenue <= 0) {
+      return (yMax: 1000.0, step: 1000.0);
+    }
+    for (final step in _yAxisSteps) {
+      final intervals = (maxRevenue / step).ceil();
+      if (intervals <= 6) {
+        return (yMax: intervals * step, step: step);
+      }
+    }
+    final step = _yAxisSteps.last;
+    final intervals = (maxRevenue / step).ceil();
+    return (yMax: intervals * step, step: step);
+  }
+
+  static String formatAxisLabel(double v) {
+    if (v <= 0) return '0';
+    if (v >= 100000) {
+      final lakhs = v / 100000;
+      return '${lakhs.toStringAsFixed(lakhs % 1 == 0 ? 0 : 1)}L';
+    }
+    if (v >= 1000) {
+      final k = v / 1000;
+      return '${k.toStringAsFixed(k % 1 == 0 ? 0 : 1)}k';
+    }
+    return v.toInt().toString();
+  }
+
   @override
   State<SalesTrendLineChart> createState() => _SalesTrendLineChartState();
 }
@@ -342,7 +387,14 @@ class _SalesTrendLineChartState extends State<SalesTrendLineChart> {
   Widget _buildChartBody() {
     final points = widget.trend;
     final maxRev = points.fold<double>(0, (m, p) => math.max(m, p.revenue));
-    final yMax = maxRev <= 0 ? 1000.0 : maxRev * 1.15;
+    final axis = SalesTrendLineChart.computeYAxis(maxRev);
+    final yMax = axis.yMax;
+    final yStep = axis.step;
+    final intervals = (yMax / yStep).round().clamp(1, 100);
+    final ticks = List<double>.generate(
+      intervals + 1,
+      (i) => (intervals - i) * yStep,
+    );
 
     return Column(
       children: [
@@ -355,11 +407,14 @@ class _SalesTrendLineChartState extends State<SalesTrendLineChart> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(_fmtAxis(yMax), style: _axisStyle),
-                    Text(_fmtAxis(yMax * 0.5), style: _axisStyle),
-                    Text('0', style: _axisStyle),
-                  ],
+                  children: ticks
+                      .map(
+                        (v) => Text(
+                          SalesTrendLineChart.formatAxisLabel(v),
+                          style: _axisStyle,
+                        ),
+                      )
+                      .toList(),
                 ),
               ),
               const SizedBox(width: 8),
@@ -381,6 +436,7 @@ class _SalesTrendLineChartState extends State<SalesTrendLineChart> {
                         painter: _TrendLinePainter(
                           points: points,
                           yMax: yMax,
+                          yIntervals: intervals,
                           selectedIndex: _selectedIndex,
                         ),
                       ),
@@ -479,24 +535,18 @@ class _SalesTrendLineChartState extends State<SalesTrendLineChart> {
     fontWeight: FontWeight.w700,
     color: AppTheme.outline,
   );
-
-  String _fmtAxis(double v) {
-    if (v >= 100000) return '${(v / 100000).toStringAsFixed(1)}L';
-    if (v >= 1000) {
-      return '${(v / 1000).toStringAsFixed(v % 1000 == 0 ? 0 : 1)}k';
-    }
-    return v.toInt().toString();
-  }
 }
 
 class _TrendLinePainter extends CustomPainter {
   final List<AnalyticsTrendPoint> points;
   final double yMax;
+  final int yIntervals;
   final int? selectedIndex;
 
   const _TrendLinePainter({
     required this.points,
     required this.yMax,
+    required this.yIntervals,
     this.selectedIndex,
   });
 
@@ -506,8 +556,9 @@ class _TrendLinePainter extends CustomPainter {
       ..color = AppTheme.outlineVariant.withValues(alpha: 0.65)
       ..strokeWidth = 1;
 
-    for (final frac in [0.0, 0.5, 1.0]) {
-      final y = size.height * frac;
+    final safeIntervals = math.max(1, yIntervals);
+    for (int i = 0; i <= safeIntervals; i++) {
+      final y = size.height * (i / safeIntervals);
       canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
 
@@ -582,6 +633,7 @@ class _TrendLinePainter extends CustomPainter {
   bool shouldRepaint(covariant _TrendLinePainter oldDelegate) {
     return oldDelegate.points != points ||
         oldDelegate.yMax != yMax ||
+        oldDelegate.yIntervals != yIntervals ||
         oldDelegate.selectedIndex != selectedIndex;
   }
 }

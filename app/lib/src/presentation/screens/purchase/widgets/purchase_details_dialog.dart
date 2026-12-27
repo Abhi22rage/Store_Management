@@ -146,8 +146,7 @@ class PurchaseDetailsDialog extends StatelessWidget {
             final status = purchase['status']?.toString() ?? 'Confirmed';
             final paymentStatus =
                 purchase['paymentStatus']?.toString() ?? 'Unpaid';
-            final paymentMode =
-                purchase['paymentMethod']?.toString() ?? 'Cash';
+            final paymentMode = purchase['paymentMethod']?.toString() ?? 'Cash';
             final notes = (purchase['notes'] ?? '').toString().trim();
             final branch = (purchase['branch'] ?? '').toString().trim();
             final billUrl = (purchase['billUrl'] ?? '').toString().trim();
@@ -167,7 +166,8 @@ class PurchaseDetailsDialog extends StatelessWidget {
                 (purchase['subTotal'] as num?)?.toDouble() ??
                 items.fold<double>(0.0, (sum, it) {
                   final m = it is Map ? it : <String, dynamic>{};
-                  final qty = int.tryParse((m['quantity'] ?? 1).toString()) ?? 1;
+                  final qty =
+                      int.tryParse((m['quantity'] ?? 1).toString()) ?? 1;
                   final rate =
                       double.tryParse((m['unit_price'] ?? 0).toString()) ?? 0.0;
                   final disc =
@@ -271,12 +271,12 @@ class PurchaseDetailsDialog extends StatelessWidget {
                           onPressed: state.isSubmitting
                               ? null
                               : () => showPurchaseEditDialog(
-                                    context,
-                                    purchase,
-                                    proofPicker: proofPicker,
-                                    inventoryOverride: inventoryOverride,
-                                    suppliersOverride: suppliersOverride,
-                                  ),
+                                  context,
+                                  purchase,
+                                  proofPicker: proofPicker,
+                                  inventoryOverride: inventoryOverride,
+                                  suppliersOverride: suppliersOverride,
+                                ),
                         ),
                       ],
                       const SizedBox(width: 2),
@@ -413,7 +413,9 @@ class PurchaseDetailsDialog extends StatelessWidget {
                                               fileName: explicitBillName,
                                             );
                                         return InkWell(
-                                          borderRadius: BorderRadius.circular(8),
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
                                           onTap: () =>
                                               showBillAttachmentViewerDialog(
                                                 context,
@@ -533,7 +535,9 @@ class PurchaseDetailsDialog extends StatelessWidget {
                             padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: AppTheme.outlineVariant),
+                              border: Border.all(
+                                color: AppTheme.outlineVariant,
+                              ),
                             ),
                             child: Text(
                               state.isSubmitting
@@ -549,7 +553,9 @@ class PurchaseDetailsDialog extends StatelessWidget {
                           Container(
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: AppTheme.outlineVariant),
+                              border: Border.all(
+                                color: AppTheme.outlineVariant,
+                              ),
                             ),
                             child: ListView.separated(
                               shrinkWrap: true,
@@ -669,7 +675,10 @@ class PurchaseDetailsDialog extends StatelessWidget {
                           ),
                           child: Column(
                             children: [
-                              _buildSummaryRow('Total Quantity', '$totalQty pcs'),
+                              _buildSummaryRow(
+                                'Total Quantity',
+                                '$totalQty pcs',
+                              ),
                               _buildSummaryRow(
                                 'Subtotal',
                                 '₹${subTotal.toStringAsFixed(2)}',
@@ -814,7 +823,8 @@ class PurchaseDetailsDialog extends StatelessWidget {
                                     decoration: BoxDecoration(
                                       borderRadius: BorderRadius.circular(12),
                                       border: Border.all(
-                                        color: AppTheme.outlineVariant.withValues(alpha: 0.7),
+                                        color: AppTheme.outlineVariant
+                                            .withValues(alpha: 0.7),
                                       ),
                                     ),
                                     clipBehavior: Clip.antiAlias,
@@ -824,13 +834,19 @@ class PurchaseDetailsDialog extends StatelessWidget {
                                             child: Row(
                                               children: [
                                                 Container(
-                                                  padding: const EdgeInsets.all(10),
+                                                  padding: const EdgeInsets.all(
+                                                    10,
+                                                  ),
                                                   decoration: BoxDecoration(
                                                     color: Colors.red.shade50,
-                                                    borderRadius: BorderRadius.circular(10),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          10,
+                                                        ),
                                                   ),
                                                   child: Icon(
-                                                    Icons.picture_as_pdf_rounded,
+                                                    Icons
+                                                        .picture_as_pdf_rounded,
                                                     color: Colors.red.shade700,
                                                     size: 24,
                                                   ),
@@ -838,24 +854,32 @@ class PurchaseDetailsDialog extends StatelessWidget {
                                                 const SizedBox(width: 12),
                                                 Expanded(
                                                   child: Column(
-                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
                                                     children: [
                                                       Text(
                                                         fileName,
-                                                        style: GoogleFonts.inter(
-                                                          fontSize: 13,
-                                                          fontWeight: FontWeight.w700,
-                                                          color: AppTheme.primary,
-                                                        ),
+                                                        style:
+                                                            GoogleFonts.inter(
+                                                              fontSize: 13,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                              color: AppTheme
+                                                                  .primary,
+                                                            ),
                                                         maxLines: 1,
-                                                        overflow: TextOverflow.ellipsis,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
                                                       ),
                                                       const SizedBox(height: 2),
                                                       Text(
                                                         'PDF Invoice • Tap to view in app',
                                                         style: GoogleFonts.inter(
                                                           fontSize: 11,
-                                                          color: AppTheme.onSurfaceVariant,
+                                                          color: AppTheme
+                                                              .onSurfaceVariant,
                                                         ),
                                                       ),
                                                     ],
@@ -870,30 +894,44 @@ class PurchaseDetailsDialog extends StatelessWidget {
                                             ),
                                           )
                                         : Column(
-                                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
                                             children: [
                                               ConstrainedBox(
-                                                constraints: const BoxConstraints(maxHeight: 220),
+                                                constraints:
+                                                    const BoxConstraints(
+                                                      maxHeight: 220,
+                                                    ),
                                                 child: Image.network(
                                                   billUrl,
                                                   fit: BoxFit.contain,
                                                   errorBuilder: (_, _, _) => Container(
-                                                    padding: const EdgeInsets.all(16),
-                                                    color: AppTheme.surfaceContainerLow,
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                          16,
+                                                        ),
+                                                    color: AppTheme
+                                                        .surfaceContainerLow,
                                                     child: Row(
-                                                      mainAxisAlignment: MainAxisAlignment.center,
+                                                      mainAxisAlignment:
+                                                          MainAxisAlignment
+                                                              .center,
                                                       children: [
                                                         const Icon(
                                                           Icons.image_outlined,
                                                           size: 20,
-                                                          color: AppTheme.outline,
+                                                          color:
+                                                              AppTheme.outline,
                                                         ),
-                                                        const SizedBox(width: 8),
+                                                        const SizedBox(
+                                                          width: 8,
+                                                        ),
                                                         Text(
                                                           'Tap to open bill ($fileName)',
                                                           style: GoogleFonts.inter(
                                                             fontSize: 12,
-                                                            color: AppTheme.onSurfaceVariant,
+                                                            color: AppTheme
+                                                                .onSurfaceVariant,
                                                           ),
                                                         ),
                                                       ],
@@ -902,11 +940,13 @@ class PurchaseDetailsDialog extends StatelessWidget {
                                                 ),
                                               ),
                                               Container(
-                                                padding: const EdgeInsets.symmetric(
-                                                  horizontal: 12,
-                                                  vertical: 8,
-                                                ),
-                                                color: AppTheme.surfaceContainerLow,
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 12,
+                                                      vertical: 8,
+                                                    ),
+                                                color: AppTheme
+                                                    .surfaceContainerLow,
                                                 child: Row(
                                                   children: [
                                                     const Icon(
@@ -920,18 +960,22 @@ class PurchaseDetailsDialog extends StatelessWidget {
                                                         fileName,
                                                         style: GoogleFonts.inter(
                                                           fontSize: 11,
-                                                          fontWeight: FontWeight.w600,
-                                                          color: AppTheme.onSurfaceVariant,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          color: AppTheme
+                                                              .onSurfaceVariant,
                                                         ),
                                                         maxLines: 1,
-                                                        overflow: TextOverflow.ellipsis,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
                                                       ),
                                                     ),
                                                     Text(
                                                       'Tap to view',
                                                       style: GoogleFonts.inter(
                                                         fontSize: 11,
-                                                        fontWeight: FontWeight.w700,
+                                                        fontWeight:
+                                                            FontWeight.w700,
                                                         color: AppTheme.primary,
                                                       ),
                                                     ),
@@ -962,7 +1006,9 @@ class PurchaseDetailsDialog extends StatelessWidget {
                               color: AppTheme.surfaceContainerLow,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
-                                color: AppTheme.outlineVariant.withValues(alpha: 0.6),
+                                color: AppTheme.outlineVariant.withValues(
+                                  alpha: 0.6,
+                                ),
                               ),
                             ),
                             child: Row(
@@ -1003,8 +1049,7 @@ class PurchaseDetailsDialog extends StatelessWidget {
                                                     'png',
                                                   ],
                                                 );
-                                            if (result != null &&
-                                                result.files.isNotEmpty) {
+                                            if (result != null && result.files.isNotEmpty) {
                                               final f = result.files.single;
                                               final pickedBytes = await f
                                                   .readAsBytes();
@@ -1020,7 +1065,8 @@ class PurchaseDetailsDialog extends StatelessWidget {
                                               );
                                             }
                                           }
-                                          if (picked != null && context.mounted) {
+                                          if (picked != null &&
+                                              context.mounted) {
                                             context.read<PurchaseBloc>().add(
                                               AttachPurchaseBill(
                                                 purchaseId: targetId,
@@ -1048,7 +1094,8 @@ class PurchaseDetailsDialog extends StatelessWidget {
                             ),
                           ),
                         ],
-                        if ((purchase['auditLogs'] as List? ?? []).isNotEmpty) ...[
+                        if ((purchase['auditLogs'] as List? ?? [])
+                            .isNotEmpty) ...[
                           const SizedBox(height: 16),
                           _buildAuditHistorySection(
                             (purchase['auditLogs'] as List)
@@ -1080,12 +1127,12 @@ class PurchaseDetailsDialog extends StatelessWidget {
                           onPressed: state.isSubmitting
                               ? null
                               : () => showPurchaseEditDialog(
-                                    context,
-                                    purchase,
-                                    proofPicker: proofPicker,
-                                    inventoryOverride: inventoryOverride,
-                                    suppliersOverride: suppliersOverride,
-                                  ),
+                                  context,
+                                  purchase,
+                                  proofPicker: proofPicker,
+                                  inventoryOverride: inventoryOverride,
+                                  suppliersOverride: suppliersOverride,
+                                ),
                           icon: const Icon(Icons.edit_outlined, size: 18),
                           label: const Text('Edit Bill'),
                           style: OutlinedButton.styleFrom(
@@ -1093,7 +1140,8 @@ class PurchaseDetailsDialog extends StatelessWidget {
                             side: const BorderSide(color: AppTheme.primary),
                           ),
                         ),
-                      if (status.toLowerCase() == 'draft' && targetId.isNotEmpty)
+                      if (status.toLowerCase() == 'draft' &&
+                          targetId.isNotEmpty)
                         ElevatedButton.icon(
                           onPressed: state.isSubmitting
                               ? null
@@ -1107,7 +1155,10 @@ class PurchaseDetailsDialog extends StatelessWidget {
                                     ),
                                   );
                                 },
-                          icon: const Icon(Icons.check_circle_rounded, size: 18),
+                          icon: const Icon(
+                            Icons.check_circle_rounded,
+                            size: 18,
+                          ),
                           label: const Text('Confirm & Credit Stock'),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.green.shade700,
@@ -1209,7 +1260,8 @@ class PurchaseDetailsDialog extends StatelessWidget {
             style: GoogleFonts.inter(
               fontSize: 13,
               fontWeight: FontWeight.w700,
-              color: valueColor ??
+              color:
+                  valueColor ??
                   (isNegative ? AppTheme.error : AppTheme.onSurface),
             ),
           ),
@@ -1334,9 +1386,7 @@ class PurchaseDetailsDialog extends StatelessWidget {
                 size: 16,
               ),
               label: const Text('Proof'),
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-              ),
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
             ),
         ],
       ),
@@ -1476,9 +1526,12 @@ class PurchaseDetailsDialog extends StatelessWidget {
                     if (changes.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       ...changes.map((c) {
-                        final label = (c['label'] ?? c['field'] ?? 'Field').toString();
-                        final oldV = (c['old_value'] ?? c['oldValue'] ?? '—').toString();
-                        final newV = (c['new_value'] ?? c['newValue'] ?? '—').toString();
+                        final label = (c['label'] ?? c['field'] ?? 'Field')
+                            .toString();
+                        final oldV = (c['old_value'] ?? c['oldValue'] ?? '—')
+                            .toString();
+                        final newV = (c['new_value'] ?? c['newValue'] ?? '—')
+                            .toString();
                         return Padding(
                           padding: const EdgeInsets.only(top: 3),
                           child: Row(
@@ -1509,4 +1562,3 @@ class PurchaseDetailsDialog extends StatelessWidget {
     );
   }
 }
-

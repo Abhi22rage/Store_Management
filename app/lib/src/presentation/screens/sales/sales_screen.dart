@@ -849,7 +849,7 @@ class _SalesScreenState extends State<SalesScreen> {
         builder: (ctx) => UpiPaymentDialog(
           invoiceNumber: _digitalBillId,
           payableAmount: payableAmount,
-          storeName: merchantConfig['upiName'] ?? 'Smart Store',
+          storeName: merchantConfig['upiName'] ?? 'Smart Counter',
           merchantUpiId: merchantConfig['upiId'] ?? 'smartdukan@okhdfcbank',
           isSandbox: merchantConfig['gatewayStatus'] == 'SANDBOX',
         ),

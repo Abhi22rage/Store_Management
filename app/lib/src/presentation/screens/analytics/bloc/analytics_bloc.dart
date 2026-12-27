@@ -567,7 +567,7 @@ class AnalyticsBloc extends Bloc<AnalyticsEvent, AnalyticsState> {
       if (e.toString().contains('Failed to fetch') ||
           e.toString().contains('Connection refused') ||
           e.toString().contains('SocketException')) {
-        msg = 'Unable to connect to Smart Store cloud. Check your internet connection and retry.';
+        msg = 'Unable to connect to Smart Counter cloud. Check your internet connection and retry.';
       }
       emit(AnalyticsError(msg));
     }

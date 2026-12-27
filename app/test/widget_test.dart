@@ -12,10 +12,10 @@ void main() {
   testWidgets('Smoke test', (WidgetTester tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: Scaffold(
-        body: Text('Smart Store'),
+        body: Text('Smart Counter'),
       ),
     ));
 
-    expect(find.text('Smart Store'), findsOneWidget);
+    expect(find.text('Smart Counter'), findsOneWidget);
   });
 }

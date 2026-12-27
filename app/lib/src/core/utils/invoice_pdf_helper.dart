@@ -27,7 +27,7 @@ class InvoicePdfHelper {
     final storeName = (storeDetails?['store_name'] ??
             storeDetails?['storeName'] ??
             saleData['storeName'] ??
-            'SMART STORE')
+            'SMART COUNTER')
         .toString();
     final storeAddress = (storeDetails?['store_address'] ??
             storeDetails?['address'] ??
@@ -958,7 +958,7 @@ class InvoicePdfHelper {
     final invoiceNumber = (saleData['invoiceNumber'] ?? saleData['invoice_number'] ?? 'INV').toString();
     final customerPhone = (saleData['customerPhone'] ?? saleData['customer_phone'] ?? '').toString();
     final grandTotal = (saleData['grandTotal'] ?? saleData['final_amount'] ?? 0).toString();
-    final storeName = storeDetails?['store_name'] ?? 'Smart Store';
+    final storeName = storeDetails?['store_name'] ?? 'Smart Counter';
 
     try {
       final pdfBytes = await generateInvoicePdf(

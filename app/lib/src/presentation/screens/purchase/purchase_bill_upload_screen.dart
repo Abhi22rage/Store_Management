@@ -21,7 +21,8 @@ class PurchaseBillUploadScreen extends StatefulWidget {
   const PurchaseBillUploadScreen({super.key});
 
   @override
-  State<PurchaseBillUploadScreen> createState() => _PurchaseBillUploadScreenState();
+  State<PurchaseBillUploadScreen> createState() =>
+      _PurchaseBillUploadScreenState();
 }
 
 class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
@@ -61,14 +62,20 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
 
         if (bytes.length > 15 * 1024 * 1024) {
           setState(() {
-            _errorMessage = 'Selected file exceeds maximum allowed size of 15MB.';
+            _errorMessage =
+                'Selected file exceeds maximum allowed size of 15MB.';
           });
           return;
         }
 
-        final xFile = (platformFile.path != null && platformFile.path!.isNotEmpty)
+        final xFile =
+            (platformFile.path != null && platformFile.path!.isNotEmpty)
             ? XFile(platformFile.path!, name: platformFile.name)
-            : XFile.fromData(bytes, name: platformFile.name, path: platformFile.name);
+            : XFile.fromData(
+                bytes,
+                name: platformFile.name,
+                path: platformFile.name,
+              );
 
         setState(() {
           _selectedFile = xFile;
@@ -86,7 +93,10 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
     try {
       setState(() => _errorMessage = null);
       final picker = ImagePicker();
-      final picked = await picker.pickImage(source: ImageSource.camera, imageQuality: 90);
+      final picked = await picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 90,
+      );
 
       if (picked != null) {
         final bytes = await picked.readAsBytes();
@@ -108,7 +118,11 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
       _fileName = 'sample_wholesale_invoice.pdf';
       _fileSizeBytes = 245 * 1024;
       _fileBytes = Uint8List(0); // Virtual sample
-      _selectedFile = XFile.fromData(Uint8List(0), name: 'sample_wholesale_invoice.pdf', path: 'sample_wholesale_invoice.pdf');
+      _selectedFile = XFile.fromData(
+        Uint8List(0),
+        name: 'sample_wholesale_invoice.pdf',
+        path: 'sample_wholesale_invoice.pdf',
+      );
     });
   }
 
@@ -138,7 +152,8 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
         branch: currentBranch,
       );
 
-      final extractedData = extractionResult['extraction'] as Map<String, dynamic>;
+      final extractedData =
+          extractionResult['extraction'] as Map<String, dynamic>;
 
       // 2. Fetch inventory and suppliers for matching
       setState(() {
@@ -150,11 +165,13 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
       final inventory = await _repository.getInventory(branch: currentBranch);
 
       // Match Supplier
-      final extractedSupplier = extractedData['supplier'] as Map<String, dynamic>? ?? {};
+      final extractedSupplier =
+          extractedData['supplier'] as Map<String, dynamic>? ?? {};
       final supplierBusinessOrName =
-          (extractedSupplier['business_name']?.toString().trim().isNotEmpty ?? false)
-              ? extractedSupplier['business_name']?.toString()
-              : extractedSupplier['name']?.toString();
+          (extractedSupplier['business_name']?.toString().trim().isNotEmpty ??
+              false)
+          ? extractedSupplier['business_name']?.toString()
+          : extractedSupplier['name']?.toString();
       final supplierMatch = _matchingService.matchSupplier(
         gstin: extractedSupplier['gstin']?.toString(),
         name: supplierBusinessOrName,
@@ -177,7 +194,8 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
         _processingProgress = 0.90;
       });
 
-      final extractedInvoice = extractedData['invoice'] as Map<String, dynamic>? ?? {};
+      final extractedInvoice =
+          extractedData['invoice'] as Map<String, dynamic>? ?? {};
       final invoiceNo = extractedInvoice['invoice_number']?.toString();
       final supplierId = supplierMatch['supplier']?['id']?.toString();
 
@@ -202,7 +220,8 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
         extra: {
           'fileBytes': _fileBytes,
           'fileName': _fileName ?? _selectedFile!.name,
-          'mimeType': extractionResult['mimeType']?.toString() ??
+          'mimeType':
+              extractionResult['mimeType']?.toString() ??
               (_isPdf ? 'application/pdf' : 'image/jpeg'),
           'publicUrl': extractionResult['publicUrl'],
           'extractionRecordId': extractionResult['extractionRecordId'],
@@ -296,7 +315,11 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
               color: AppTheme.primary.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.document_scanner_outlined, color: AppTheme.primary, size: 30),
+            child: const Icon(
+              Icons.document_scanner_outlined,
+              color: AppTheme.primary,
+              size: 30,
+            ),
           ),
           const SizedBox(width: 18),
           Expanded(
@@ -305,12 +328,20 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
               children: [
                 Text(
                   'Automated Supplier Bill Processing',
-                  style: GoogleFonts.outfit(fontSize: 20, fontWeight: FontWeight.w700, color: AppTheme.primary),
+                  style: GoogleFonts.outfit(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primary,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   'Upload supplier invoices in PDF or image format. Google Gemini AI Vision automatically extracts supplier data, items, quantities, and rates for your one-click verification.',
-                  style: GoogleFonts.inter(fontSize: 13, color: AppTheme.onSurfaceVariant, height: 1.4),
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    color: AppTheme.onSurfaceVariant,
+                    height: 1.4,
+                  ),
                 ),
               ],
             ),
@@ -340,12 +371,19 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
               children: [
                 Text(
                   'Processing Notice',
-                  style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: Colors.red.shade900),
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.red.shade900,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   _errorMessage!,
-                  style: GoogleFonts.inter(fontSize: 12, color: Colors.red.shade800),
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: Colors.red.shade800,
+                  ),
                 ),
               ],
             ),
@@ -376,19 +414,30 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
               color: AppTheme.secondaryContainer.withValues(alpha: 0.5),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.cloud_upload_outlined, size: 48, color: AppTheme.secondary),
+            child: const Icon(
+              Icons.cloud_upload_outlined,
+              size: 48,
+              color: AppTheme.secondary,
+            ),
           ),
           const SizedBox(height: 20),
           Text(
             'Upload Supplier Purchase Bill',
             textAlign: TextAlign.center,
-            style: GoogleFonts.outfit(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.onSurface),
+            style: GoogleFonts.outfit(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.onSurface,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
             'Supported Formats: PDF, JPG, JPEG, PNG (Max 15MB)',
             textAlign: TextAlign.center,
-            style: GoogleFonts.inter(fontSize: 13, color: AppTheme.onSurfaceVariant),
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: AppTheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(height: 24),
           Wrap(
@@ -404,8 +453,13 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primary,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
               OutlinedButton.icon(
@@ -413,8 +467,13 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
                 icon: const Icon(Icons.camera_alt_outlined, size: 18),
                 label: const Text('Capture Photo'),
                 style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
             ],
@@ -422,11 +481,19 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
           const SizedBox(height: 20),
           TextButton.icon(
             onPressed: _loadSampleInvoice,
-            icon: const Icon(Icons.auto_awesome, size: 16, color: AppTheme.secondary),
+            icon: const Icon(
+              Icons.auto_awesome,
+              size: 16,
+              color: AppTheme.secondary,
+            ),
             label: Text(
               'Or test with a sample Wholesale Clothing invoice',
               textAlign: TextAlign.center,
-              style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.secondary),
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.secondary,
+              ),
             ),
           ),
         ],
@@ -450,7 +517,9 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: _isPdf ? Colors.red.shade50 : AppTheme.primary.withValues(alpha: 0.08),
+                  color: _isPdf
+                      ? Colors.red.shade50
+                      : AppTheme.primary.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
@@ -466,14 +535,20 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
                   children: [
                     Text(
                       _fileName ?? 'Selected Document',
-                      style: GoogleFonts.outfit(fontSize: 17, fontWeight: FontWeight.w700),
+                      style: GoogleFonts.outfit(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Size: ${_formatFileSize(_fileSizeBytes)} • Status: Ready to Extract',
-                      style: GoogleFonts.inter(fontSize: 12, color: AppTheme.onSurfaceVariant),
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: AppTheme.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -508,13 +583,18 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
                       icon: const Icon(Icons.auto_awesome, size: 18),
                       label: Text(
                         'Extract Bill Details with AI',
-                        style: GoogleFonts.inter(fontWeight: FontWeight.w700, fontSize: 13),
+                        style: GoogleFonts.inter(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.primary,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -522,7 +602,9 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
                       onPressed: _isProcessing ? null : _clearSelectedFile,
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                       child: const Text('Cancel'),
                     ),
@@ -535,8 +617,13 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
                   OutlinedButton(
                     onPressed: _isProcessing ? null : _clearSelectedFile,
                     style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 16,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                     child: const Text('Cancel'),
                   ),
@@ -551,8 +638,13 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primary,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 16,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                   ),
                 ],
@@ -593,12 +685,20 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
               Expanded(
                 child: Text(
                   _processingStep,
-                  style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.primary),
+                  style: GoogleFonts.outfit(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primary,
+                  ),
                 ),
               ),
               Text(
                 '${(_processingProgress * 100).toInt()}%',
-                style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.secondary),
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.secondary,
+                ),
               ),
             ],
           ),
@@ -609,7 +709,9 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
               value: _processingProgress,
               minHeight: 8,
               backgroundColor: AppTheme.surfaceContainerLow,
-              valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.secondary),
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                AppTheme.secondary,
+              ),
             ),
           ),
         ],
@@ -630,38 +732,50 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
         children: [
           Text(
             'How Automated Bill Processing Works',
-            style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.primary),
+            style: GoogleFonts.outfit(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.primary,
+            ),
           ),
           const SizedBox(height: 16),
           _buildStepRow(
             number: '1',
             title: 'Gemini Vision Extraction',
-            description: 'Advanced AI identifies invoice number, supplier GSTIN/name, line items, quantities, and rates.',
+            description:
+                'Advanced AI identifies invoice number, supplier GSTIN/name, line items, quantities, and rates.',
           ),
           const SizedBox(height: 12),
           _buildStepRow(
             number: '2',
             title: 'Intelligent Inventory Matching',
-            description: 'Items are automatically mapped via SKU, exact name, or fuzzy matching with confidence scores.',
+            description:
+                'Items are automatically mapped via SKU, exact name, or fuzzy matching with confidence scores.',
           ),
           const SizedBox(height: 12),
           _buildStepRow(
             number: '3',
             title: 'Duplicate Check & User Verification',
-            description: 'System alerts if the bill was already entered. You review, edit, or quick-create products.',
+            description:
+                'System alerts if the bill was already entered. You review, edit, or quick-create products.',
           ),
           const SizedBox(height: 12),
           _buildStepRow(
             number: '4',
             title: 'Explicit Confirmation Updates Stock',
-            description: 'Stock is only credited to inventory upon your final confirmation, maintaining an exact audit trail.',
+            description:
+                'Stock is only credited to inventory upon your final confirmation, maintaining an exact audit trail.',
           ),
         ],
       ),
     );
   }
 
-  Widget _buildStepRow({required String number, required String title, required String description}) {
+  Widget _buildStepRow({
+    required String number,
+    required String title,
+    required String description,
+  }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -675,7 +789,11 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
           alignment: Alignment.center,
           child: Text(
             number,
-            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.primary),
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.primary,
+            ),
           ),
         ),
         const SizedBox(width: 12),
@@ -683,9 +801,21 @@ class _PurchaseBillUploadScreenState extends State<PurchaseBillUploadScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700)),
+              Text(
+                title,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const SizedBox(height: 2),
-              Text(description, style: GoogleFonts.inter(fontSize: 12, color: AppTheme.onSurfaceVariant)),
+              Text(
+                description,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  color: AppTheme.onSurfaceVariant,
+                ),
+              ),
             ],
           ),
         ),

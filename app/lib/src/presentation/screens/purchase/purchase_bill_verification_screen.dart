@@ -23,9 +23,9 @@ import 'widgets/quick_create_product_dialog.dart';
 class PurchaseBillVerificationScreen extends StatefulWidget {
   final Map<String, dynamic> arguments;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic> supplier)?
-      onCreateSupplier;
+  onCreateSupplier;
   final Future<dynamic> Function(Map<String, dynamic> purchasePayload)?
-      onSubmitPurchase;
+  onSubmitPurchase;
   final Future<PickedPaymentProof?> Function()? proofPicker;
 
   const PurchaseBillVerificationScreen({
@@ -37,10 +37,12 @@ class PurchaseBillVerificationScreen extends StatefulWidget {
   });
 
   @override
-  State<PurchaseBillVerificationScreen> createState() => _PurchaseBillVerificationScreenState();
+  State<PurchaseBillVerificationScreen> createState() =>
+      _PurchaseBillVerificationScreenState();
 }
 
-class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificationScreen> {
+class _PurchaseBillVerificationScreenState
+    extends State<PurchaseBillVerificationScreen> {
   final _apiService = ApiService();
   final _repository = DataRepository();
   final _txService = InventoryTransactionService.instance;
@@ -117,8 +119,8 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
     return _paymentStatus;
   }
 
-  double get _remainingDue =>
-      (_calculatedGrandTotal - _effectivePaidAmount).clamp(0.0, _calculatedGrandTotal);
+  double get _remainingDue => (_calculatedGrandTotal - _effectivePaidAmount)
+      .clamp(0.0, _calculatedGrandTotal);
 
   @override
   void initState() {
@@ -135,19 +137,29 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
     _publicUrl = args['publicUrl']?.toString();
     _extractionRecordId = args['extractionRecordId']?.toString();
 
-    _extractedData = Map<String, dynamic>.from(args['extractedData'] as Map? ?? {});
-    _supplierMatch = Map<String, dynamic>.from(args['supplierMatch'] as Map? ?? {});
+    _extractedData = Map<String, dynamic>.from(
+      args['extractedData'] as Map? ?? {},
+    );
+    _supplierMatch = Map<String, dynamic>.from(
+      args['supplierMatch'] as Map? ?? {},
+    );
     _duplicateRecord = args['duplicateRecord'] as Map<String, dynamic>?;
 
     final initialItems = args['matchedItems'] as List? ?? [];
-    _lineItems = initialItems.map((it) => Map<String, dynamic>.from(it as Map)).toList();
+    _lineItems = initialItems
+        .map((it) => Map<String, dynamic>.from(it as Map))
+        .toList();
 
     // Initialize invoice details
     final invData = _extractedData['invoice'] as Map<String, dynamic>? ?? {};
     _invoiceNoController = TextEditingController(
-      text: invData['invoice_number']?.toString() ?? 'INV-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+      text:
+          invData['invoice_number']?.toString() ??
+          'INV-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
     );
-    _poNoController = TextEditingController(text: invData['po_number']?.toString() ?? '');
+    _poNoController = TextEditingController(
+      text: invData['po_number']?.toString() ?? '',
+    );
 
     if (invData['invoice_date'] != null) {
       try {
@@ -158,18 +170,27 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
     }
 
     final finData = _extractedData['financials'] as Map<String, dynamic>? ?? {};
-    final discVal = double.tryParse((finData['discount'] ?? '').toString()) ?? 0.0;
+    final discVal =
+        double.tryParse((finData['discount'] ?? '').toString()) ?? 0.0;
     final rawAddVal =
-        double.tryParse((finData['additional_charges'] ?? '').toString()) ?? 0.0;
-    final taxVal = double.tryParse((finData['tax_amount'] ?? '').toString()) ??
+        double.tryParse((finData['additional_charges'] ?? '').toString()) ??
+        0.0;
+    final taxVal =
+        double.tryParse((finData['tax_amount'] ?? '').toString()) ??
         ((double.tryParse((finData['cgst'] ?? '').toString()) ?? 0.0) +
             (double.tryParse((finData['sgst'] ?? '').toString()) ?? 0.0) +
             (double.tryParse((finData['igst'] ?? '').toString()) ?? 0.0));
     final addVal = rawAddVal > 0 ? rawAddVal : taxVal;
 
-    _discountController = TextEditingController(text: discVal > 0 ? discVal.toStringAsFixed(2) : '0');
-    _additionalChargesController = TextEditingController(text: addVal > 0 ? addVal.toStringAsFixed(2) : '0');
-    _notesController = TextEditingController(text: 'Extracted via AI OCR from $_fileName');
+    _discountController = TextEditingController(
+      text: discVal > 0 ? discVal.toStringAsFixed(2) : '0',
+    );
+    _additionalChargesController = TextEditingController(
+      text: addVal > 0 ? addVal.toStringAsFixed(2) : '0',
+    );
+    _notesController = TextEditingController(
+      text: 'Extracted via AI OCR from $_fileName',
+    );
 
     // Supplier initial mapping
     if (_supplierMatch['supplier'] is Map) {
@@ -180,7 +201,9 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
 
     // Pre-seed suppliers/inventory if passed via arguments (e.g., tests or cache)
     if (args['existingSuppliers'] is List) {
-      _existingSuppliers = List<dynamic>.from(args['existingSuppliers'] as List);
+      _existingSuppliers = List<dynamic>.from(
+        args['existingSuppliers'] as List,
+      );
       _isLoadingMasters = false;
     }
     if (args['inventory'] is List) {
@@ -192,9 +215,13 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
   }
 
   String _formatSupplierDisplayName(Map<dynamic, dynamic> s) {
-    final biz = (s['businessName'] ?? s['business_name'] ?? '').toString().trim();
+    final biz = (s['businessName'] ?? s['business_name'] ?? '')
+        .toString()
+        .trim();
     final name = (s['name'] ?? '').toString().trim();
-    if (biz.isNotEmpty && name.isNotEmpty && biz.toLowerCase() != name.toLowerCase()) {
+    if (biz.isNotEmpty &&
+        name.isNotEmpty &&
+        biz.toLowerCase() != name.toLowerCase()) {
       return '$biz ($name)';
     }
     if (biz.isNotEmpty) return biz;
@@ -244,28 +271,39 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
   double get _itemsSubtotal {
     return _lineItems.fold<double>(0.0, (sum, it) {
       final qty = int.tryParse(it['verifiedQuantity']?.toString() ?? '1') ?? 1;
-      final rate = double.tryParse(it['verifiedRate']?.toString() ?? '0') ?? 0.0;
-      final disc = double.tryParse(it['verifiedDiscount']?.toString() ?? '0') ?? 0.0;
+      final rate =
+          double.tryParse(it['verifiedRate']?.toString() ?? '0') ?? 0.0;
+      final disc =
+          double.tryParse(it['verifiedDiscount']?.toString() ?? '0') ?? 0.0;
       return sum + ((qty * rate) - disc);
     });
   }
 
   int get _totalPieces {
     return _lineItems.fold<int>(0, (sum, it) {
-      return sum + (int.tryParse(it['verifiedQuantity']?.toString() ?? '1') ?? 1);
+      return sum +
+          (int.tryParse(it['verifiedQuantity']?.toString() ?? '1') ?? 1);
     });
   }
 
-  double get _overallDiscount => double.tryParse(_discountController.text.trim()) ?? 0.0;
-  double get _additionalCharges => double.tryParse(_additionalChargesController.text.trim()) ?? 0.0;
-  double get _calculatedGrandTotal => (_itemsSubtotal - _overallDiscount + _additionalCharges).clamp(0.0, double.infinity);
+  double get _overallDiscount =>
+      double.tryParse(_discountController.text.trim()) ?? 0.0;
+  double get _additionalCharges =>
+      double.tryParse(_additionalChargesController.text.trim()) ?? 0.0;
+  double get _calculatedGrandTotal =>
+      (_itemsSubtotal - _overallDiscount + _additionalCharges).clamp(
+        0.0,
+        double.infinity,
+      );
 
   double get _extractedGrandTotal {
     final finData = _extractedData['financials'] as Map<String, dynamic>? ?? {};
-    return (finData['grand_total'] as num?)?.toDouble() ?? _calculatedGrandTotal;
+    return (finData['grand_total'] as num?)?.toDouble() ??
+        _calculatedGrandTotal;
   }
 
-  double get _totalDiscrepancy => (_calculatedGrandTotal - _extractedGrandTotal).abs();
+  double get _totalDiscrepancy =>
+      (_calculatedGrandTotal - _extractedGrandTotal).abs();
 
   // --- Quick Create Product Dialog ---
   Future<void> _openQuickCreateProductDialog(int itemIndex) async {
@@ -273,10 +311,18 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
     final createdProduct = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => QuickCreateProductDialog(
-        initialName: item['verifiedName']?.toString() ?? item['raw_name']?.toString() ?? '',
-        initialSku: item['verifiedSku']?.toString() ?? item['sku']?.toString() ?? '',
-        initialSize: item['verifiedSize']?.toString() ?? item['size']?.toString() ?? '',
-        initialColour: item['verifiedColour']?.toString() ?? item['colour']?.toString() ?? '',
+        initialName:
+            item['verifiedName']?.toString() ??
+            item['raw_name']?.toString() ??
+            '',
+        initialSku:
+            item['verifiedSku']?.toString() ?? item['sku']?.toString() ?? '',
+        initialSize:
+            item['verifiedSize']?.toString() ?? item['size']?.toString() ?? '',
+        initialColour:
+            item['verifiedColour']?.toString() ??
+            item['colour']?.toString() ??
+            '',
         initialPurchaseRate: (item['verifiedRate'] as num?)?.toDouble() ?? 0.0,
         categories: _categories,
         branch: BranchService().currentBranch,
@@ -287,8 +333,10 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
       setState(() {
         _lineItems[itemIndex]['matchStatus'] = ProductMatchStatus.matched;
         _lineItems[itemIndex]['matchedProduct'] = createdProduct;
-        _lineItems[itemIndex]['verifiedName'] = createdProduct['name'] ?? createdProduct['item_name'];
-        _lineItems[itemIndex]['verifiedSku'] = createdProduct['barcode'] ?? createdProduct['sku'];
+        _lineItems[itemIndex]['verifiedName'] =
+            createdProduct['name'] ?? createdProduct['item_name'];
+        _lineItems[itemIndex]['verifiedSku'] =
+            createdProduct['barcode'] ?? createdProduct['sku'];
         _lineItems[itemIndex]['itemId'] = createdProduct['id'];
         _inventory.add(createdProduct);
       });
@@ -324,7 +372,9 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Added "$_selectedSupplierName" to Supplier Directory.'),
+          content: Text(
+            'Added "$_selectedSupplierName" to Supplier Directory.',
+          ),
           backgroundColor: Colors.green.shade700,
         ),
       );
@@ -334,7 +384,9 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
   // --- Purchase Submission (Draft vs Confirmed) ---
   Future<void> _submitPurchase({required bool confirmImmediately}) async {
     if (_lineItems.isEmpty) {
-      setState(() => _submissionError = 'Cannot save purchase without any line items.');
+      setState(
+        () => _submissionError = 'Cannot save purchase without any line items.',
+      );
       return;
     }
 
@@ -349,7 +401,10 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
       final proceed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text('Unmatched Items Detected', style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
+          title: Text(
+            'Unmatched Items Detected',
+            style: GoogleFonts.outfit(fontWeight: FontWeight.w700),
+          ),
           content: Text(
             'There are $unmatchedCount items not yet linked to master inventory products. Please link them or quick-add them to inventory so stock can be credited properly.',
           ),
@@ -372,10 +427,12 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
       return;
     }
 
-    if (_hasPaymentEntry && !(_paymentFormKey.currentState?.validate() ?? true)) {
+    if (_hasPaymentEntry &&
+        !(_paymentFormKey.currentState?.validate() ?? true)) {
       setState(() {
         _submissionError =
-            _paymentValidationError ?? 'Please complete the required payment details.';
+            _paymentValidationError ??
+            'Please complete the required payment details.';
       });
       return;
     }
@@ -393,10 +450,17 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
       final itemsPayload = _lineItems.map((it) {
         final matchedProd = it['matchedProduct'] as Map<String, dynamic>?;
         final itemId = it['itemId'] ?? matchedProd?['id'];
-        final itemName = it['verifiedName'] ?? matchedProd?['name'] ?? it['raw_name'] ?? 'Product';
-        final qty = int.tryParse(it['verifiedQuantity']?.toString() ?? '1') ?? 1;
-        final rate = double.tryParse(it['verifiedRate']?.toString() ?? '0') ?? 0.0;
-        final disc = double.tryParse(it['verifiedDiscount']?.toString() ?? '0') ?? 0.0;
+        final itemName =
+            it['verifiedName'] ??
+            matchedProd?['name'] ??
+            it['raw_name'] ??
+            'Product';
+        final qty =
+            int.tryParse(it['verifiedQuantity']?.toString() ?? '1') ?? 1;
+        final rate =
+            double.tryParse(it['verifiedRate']?.toString() ?? '0') ?? 0.0;
+        final disc =
+            double.tryParse(it['verifiedDiscount']?.toString() ?? '0') ?? 0.0;
         final subtotal = (qty * rate) - disc;
 
         return {
@@ -416,8 +480,9 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
       final paymentRef = (_isDigitalPaymentMode || _isChequePaymentMode)
           ? _paymentRefController.text.trim()
           : '';
-      final paymentRemarks =
-          _paymentMode == 'Cash' ? _paymentRemarksController.text.trim() : '';
+      final paymentRemarks = _paymentMode == 'Cash'
+          ? _paymentRemarksController.text.trim()
+          : '';
 
       final purchasePayload = <String, dynamic>{
         'supplierId': _selectedSupplierId,
@@ -436,7 +501,9 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
           'paymentReferenceNo': paymentRef,
         if (_hasPaymentEntry && paymentRemarks.isNotEmpty)
           'paymentRemarks': paymentRemarks,
-        if (_hasPaymentEntry && _isDigitalPaymentMode && _proofFile != null) ...{
+        if (_hasPaymentEntry &&
+            _isDigitalPaymentMode &&
+            _proofFile != null) ...{
           'paymentAttachmentBytes': _proofFile!.bytes,
           'paymentAttachmentName': _proofFile!.name,
           'paymentAttachmentMime': _proofFile!.mimeType ?? '',
@@ -499,11 +566,15 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
         setState(() => _isSaving = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            backgroundColor: confirmImmediately ? Colors.green.shade700 : AppTheme.primary,
+            backgroundColor: confirmImmediately
+                ? Colors.green.shade700
+                : AppTheme.primary,
             content: Row(
               children: [
                 Icon(
-                  confirmImmediately ? Icons.check_circle_outline : Icons.save_outlined,
+                  confirmImmediately
+                      ? Icons.check_circle_outline
+                      : Icons.save_outlined,
                   color: Colors.white,
                 ),
                 const SizedBox(width: 10),
@@ -570,11 +641,19 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.shield_outlined, size: 14, color: Colors.amber.shade900),
+                Icon(
+                  Icons.shield_outlined,
+                  size: 14,
+                  color: Colors.amber.shade900,
+                ),
                 const SizedBox(width: 5),
                 Text(
                   'Zero Stock Change',
-                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.amber.shade900),
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.amber.shade900,
+                  ),
                 ),
               ],
             ),
@@ -584,8 +663,8 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
       body: _isLoadingMasters
           ? const Center(child: CircularProgressIndicator())
           : isDesktop
-              ? _buildDesktopSplitLayout()
-              : _buildStackedLayout(),
+          ? _buildDesktopSplitLayout()
+          : _buildStackedLayout(),
     );
   }
 
@@ -684,7 +763,11 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.warning_amber_rounded, color: Colors.amber.shade900, size: 26),
+          Icon(
+            Icons.warning_amber_rounded,
+            color: Colors.amber.shade900,
+            size: 26,
+          ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -692,12 +775,20 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
               children: [
                 Text(
                   'Potential Duplicate Invoice Detected',
-                  style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.amber.shade900),
+                  style: GoogleFonts.outfit(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.amber.shade900,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   'An existing purchase with Invoice #$invNo (Grand Total ₹$grandTotal, Date: $date) is already recorded in the system. Please verify to avoid double stock credits.',
-                  style: GoogleFonts.inter(fontSize: 12, color: Colors.amber.shade900, height: 1.4),
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: Colors.amber.shade900,
+                    height: 1.4,
+                  ),
                 ),
               ],
             ),
@@ -723,7 +814,10 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
           Expanded(
             child: Text(
               _submissionError!,
-              style: GoogleFonts.inter(fontSize: 12, color: Colors.red.shade900),
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                color: Colors.red.shade900,
+              ),
             ),
           ),
         ],
@@ -751,16 +845,29 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
               Expanded(
                 child: Text(
                   '1. Supplier Information',
-                  style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.primary),
+                  style: GoogleFonts.outfit(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primary,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
-                  color: isMatched ? Colors.green.shade50 : Colors.amber.shade50,
+                  color: isMatched
+                      ? Colors.green.shade50
+                      : Colors.amber.shade50,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: isMatched ? Colors.green.shade200 : Colors.amber.shade300),
+                  border: Border.all(
+                    color: isMatched
+                        ? Colors.green.shade200
+                        : Colors.amber.shade300,
+                  ),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -768,18 +875,24 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                     Icon(
                       isMatched ? Icons.check_circle : Icons.help_outline,
                       size: 13,
-                      color: isMatched ? Colors.green.shade700 : Colors.amber.shade900,
+                      color: isMatched
+                          ? Colors.green.shade700
+                          : Colors.amber.shade900,
                     ),
                     const SizedBox(width: 5),
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 140),
                       child: Text(
-                        isMatched ? (_selectedSupplierName ?? 'Matched Supplier') : 'Unmatched Supplier',
+                        isMatched
+                            ? (_selectedSupplierName ?? 'Matched Supplier')
+                            : 'Unmatched Supplier',
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.inter(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: isMatched ? Colors.green.shade800 : Colors.amber.shade900,
+                          color: isMatched
+                              ? Colors.green.shade800
+                              : Colors.amber.shade900,
                         ),
                       ),
                     ),
@@ -792,14 +905,18 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
           // Extracted supplier details pill + direct Add button if not in directory
           Builder(
             builder: (_) {
-              final extBiz = (extSup['business_name'] ?? extSup['name'] ?? '').toString().trim();
+              final extBiz = (extSup['business_name'] ?? extSup['name'] ?? '')
+                  .toString()
+                  .trim();
               final extGstin = (extSup['gstin'] ?? '').toString().trim();
               final extPhone = (extSup['phone'] ?? '').toString().trim();
               final extEmail = (extSup['email'] ?? '').toString().trim();
               final extState = (extSup['state'] ?? '').toString().trim();
-              final extStateCode = OcrExtractionService.resolveExtractedStateCode(extSup);
+              final extStateCode =
+                  OcrExtractionService.resolveExtractedStateCode(extSup);
               final extAddress = (extSup['address'] ?? '').toString().trim();
-              final hasExtractedDetails = extBiz.isNotEmpty ||
+              final hasExtractedDetails =
+                  extBiz.isNotEmpty ||
                   extGstin.isNotEmpty ||
                   extPhone.isNotEmpty ||
                   extEmail.isNotEmpty ||
@@ -830,7 +947,11 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.receipt_outlined, size: 18, color: AppTheme.onSurfaceVariant),
+                        const Icon(
+                          Icons.receipt_outlined,
+                          size: 18,
+                          color: AppTheme.onSurfaceVariant,
+                        ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
@@ -886,12 +1007,18 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                           const SizedBox(width: 8),
                           ElevatedButton.icon(
                             onPressed: _openQuickAddSupplierDialog,
-                            icon: const Icon(Icons.person_add_alt_1_outlined, size: 15),
+                            icon: const Icon(
+                              Icons.person_add_alt_1_outlined,
+                              size: 15,
+                            ),
                             label: const Text('Add Supplier Details'),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppTheme.primary,
                               foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
                               textStyle: GoogleFonts.inter(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -919,8 +1046,13 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                   isExpanded: true,
                   decoration: InputDecoration(
                     labelText: 'Map to Store Supplier *',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
                   ),
                   items: _existingSuppliers.map((s) {
                     final sMap = s is Map ? s : <String, dynamic>{};
@@ -950,8 +1082,13 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                 icon: const Icon(Icons.add_business_outlined, size: 16),
                 label: const Text('New Supplier'),
                 style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 16,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
               ),
             ],
@@ -974,7 +1111,11 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
         children: [
           Text(
             '2. Invoice Identifiers & Terms',
-            style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.primary),
+            style: GoogleFonts.outfit(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.primary,
+            ),
           ),
           const SizedBox(height: 14),
           Row(
@@ -985,7 +1126,9 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                   decoration: InputDecoration(
                     labelText: 'Invoice Number *',
                     prefixIcon: const Icon(Icons.tag),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                 ),
               ),
@@ -1005,7 +1148,9 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                     decoration: InputDecoration(
                       labelText: 'Invoice Date',
                       prefixIcon: const Icon(Icons.calendar_today_outlined),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                     child: Text(DateFormat('yyyy-MM-dd').format(_invoiceDate)),
                   ),
@@ -1029,11 +1174,29 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                         isExpanded: true,
                         decoration: InputDecoration(
                           labelText: 'Payment Mode',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
                         ),
-                        items: const ['Cash', 'UPI', 'Bank Transfer', 'Credit Card', 'Cheque', 'Credit']
-                            .map((p) => DropdownMenuItem(value: p, child: Text(p, overflow: TextOverflow.ellipsis)))
-                            .toList(),
+                        items:
+                            const [
+                                  'Cash',
+                                  'UPI',
+                                  'Bank Transfer',
+                                  'Credit Card',
+                                  'Cheque',
+                                  'Credit',
+                                ]
+                                .map(
+                                  (p) => DropdownMenuItem(
+                                    value: p,
+                                    child: Text(
+                                      p,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
                         onChanged: (val) {
                           if (val != null) {
                             setState(() {
@@ -1055,10 +1218,17 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                         isExpanded: true,
                         decoration: InputDecoration(
                           labelText: 'Payment Status',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
                         ),
                         items: const ['Unpaid', 'Paid', 'Partial']
-                            .map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis)))
+                            .map(
+                              (s) => DropdownMenuItem(
+                                value: s,
+                                child: Text(s, overflow: TextOverflow.ellipsis),
+                              ),
+                            )
                             .toList(),
                         onChanged: (val) {
                           if (val != null) {
@@ -1089,20 +1259,28 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                         Expanded(
                           child: TextFormField(
                             controller: _partialAmountController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
                             inputFormatters: [
-                              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                              FilteringTextInputFormatter.allow(
+                                RegExp(r'^\d*\.?\d{0,2}'),
+                              ),
                             ],
                             decoration: InputDecoration(
                               labelText: 'Partial Payment Amount (₹) *',
-                              hintText: 'Max ₹${_calculatedGrandTotal.toStringAsFixed(2)}',
+                              hintText:
+                                  'Max ₹${_calculatedGrandTotal.toStringAsFixed(2)}',
                               prefixText: '₹ ',
-                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
                             ),
                             onChanged: (_) => setState(() {}),
                             validator: (val) {
                               final raw = (val ?? '').trim();
-                              if (raw.isEmpty) return 'Enter partial payment amount';
+                              if (raw.isEmpty)
+                                return 'Enter partial payment amount';
                               final parsed = double.tryParse(raw);
                               if (parsed == null || parsed <= 0) {
                                 return 'Enter an amount greater than 0';
@@ -1121,7 +1299,10 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                     ),
                     const SizedBox(height: 10),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       decoration: BoxDecoration(
                         color: _effectivePaymentStatus == 'Paid'
                             ? Colors.green.shade50
@@ -1169,9 +1350,12 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                       controller: _paymentRefController,
                       decoration: InputDecoration(
                         labelText: 'Transaction No. *',
-                        hintText: 'Enter $_paymentMode transaction / UTR number',
+                        hintText:
+                            'Enter $_paymentMode transaction / UTR number',
                         prefixIcon: const Icon(Icons.tag_rounded, size: 18),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                       validator: (val) {
                         if ((val ?? '').trim().isEmpty) {
@@ -1186,8 +1370,8 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                       icon: Icon(
                         _proofFile != null
                             ? (_proofFile!.name.toLowerCase().endsWith('.pdf')
-                                ? Icons.picture_as_pdf_outlined
-                                : Icons.image_outlined)
+                                  ? Icons.picture_as_pdf_outlined
+                                  : Icons.image_outlined)
                             : Icons.upload_file_rounded,
                         size: 18,
                       ),
@@ -1198,14 +1382,22 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                         overflow: TextOverflow.ellipsis,
                       ),
                       style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                     ),
                     if (_proofFile != null) ...[
                       const SizedBox(height: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
                         decoration: BoxDecoration(
                           color: AppTheme.surfaceContainerLow,
                           borderRadius: BorderRadius.circular(10),
@@ -1218,7 +1410,10 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                                   ? Icons.picture_as_pdf_rounded
                                   : Icons.image_rounded,
                               size: 18,
-                              color: _proofFile!.name.toLowerCase().endsWith('.pdf')
+                              color:
+                                  _proofFile!.name.toLowerCase().endsWith(
+                                    '.pdf',
+                                  )
                                   ? Colors.red.shade700
                                   : AppTheme.primary,
                             ),
@@ -1250,14 +1445,17 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                     TextFormField(
                       controller: _paymentRefController,
                       keyboardType: TextInputType.number,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                      ],
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       decoration: InputDecoration(
                         labelText: 'Cheque No. *',
                         hintText: 'Enter cheque number (digits only)',
-                        prefixIcon: const Icon(Icons.receipt_outlined, size: 18),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        prefixIcon: const Icon(
+                          Icons.receipt_outlined,
+                          size: 18,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                       validator: (val) {
                         final trimmed = (val ?? '').trim();
@@ -1278,7 +1476,9 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                         labelText: 'Remarks (Optional)',
                         hintText: 'Add cash payment remarks if any...',
                         prefixIcon: const Icon(Icons.notes_rounded, size: 18),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                     ),
                   ],
@@ -1354,7 +1554,8 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
         if (bytes.length > 15 * 1024 * 1024) {
           if (mounted) {
             setState(() {
-              _paymentValidationError = 'Selected proof file exceeds maximum size of 15MB.';
+              _paymentValidationError =
+                  'Selected proof file exceeds maximum size of 15MB.';
             });
           }
           return;
@@ -1401,12 +1602,19 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                   children: [
                     Text(
                       '3. Extracted Products & Line Items (${_lineItems.length})',
-                      style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.primary),
+                      style: GoogleFonts.outfit(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primary,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       'Edit quantities, rates, or quick-add new catalog items before confirmation.',
-                      style: GoogleFonts.inter(fontSize: 12, color: AppTheme.onSurfaceVariant),
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: AppTheme.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -1416,7 +1624,9 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                 onPressed: _addNewBlankItemRow,
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('Add Row'),
-                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
               ),
             ],
           ),
@@ -1437,12 +1647,16 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
 
   Widget _buildItemRowCard(int index) {
     final item = _lineItems[index];
-    final matchStatus = item['matchStatus'] as ProductMatchStatus? ?? ProductMatchStatus.unmatched;
+    final matchStatus =
+        item['matchStatus'] as ProductMatchStatus? ??
+        ProductMatchStatus.unmatched;
     final matchedProduct = item['matchedProduct'] as Map<String, dynamic>?;
 
     final qty = int.tryParse(item['verifiedQuantity']?.toString() ?? '1') ?? 1;
-    final rate = double.tryParse(item['verifiedRate']?.toString() ?? '0') ?? 0.0;
-    final disc = double.tryParse(item['verifiedDiscount']?.toString() ?? '0') ?? 0.0;
+    final rate =
+        double.tryParse(item['verifiedRate']?.toString() ?? '0') ?? 0.0;
+    final disc =
+        double.tryParse(item['verifiedDiscount']?.toString() ?? '0') ?? 0.0;
     final lineTotal = (qty * rate) - disc;
 
     Color badgeBg;
@@ -1494,14 +1708,23 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                 ),
                 child: Text(
                   badgeText,
-                  style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, color: badgeFg),
+                  style: GoogleFonts.inter(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: badgeFg,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  item['raw_name']?.toString() ?? item['name']?.toString() ?? 'Raw Line Item',
-                  style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.w600),
+                  item['raw_name']?.toString() ??
+                      item['name']?.toString() ??
+                      'Raw Line Item',
+                  style: GoogleFonts.outfit(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1509,12 +1732,30 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
               if (matchStatus == ProductMatchStatus.unmatched)
                 TextButton.icon(
                   onPressed: () => _openQuickCreateProductDialog(index),
-                  icon: const Icon(Icons.add_box, size: 14, color: AppTheme.secondary),
-                  label: Text('Quick Add', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.secondary)),
-                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+                  icon: const Icon(
+                    Icons.add_box,
+                    size: 14,
+                    color: AppTheme.secondary,
+                  ),
+                  label: Text(
+                    'Quick Add',
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.secondary,
+                    ),
+                  ),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
                 ),
               IconButton(
-                icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                icon: const Icon(
+                  Icons.delete_outline,
+                  size: 18,
+                  color: Colors.red,
+                ),
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -1525,23 +1766,37 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
           const SizedBox(height: 10),
           // Product Master Selector / Display (Full Width)
           DropdownButtonFormField<String>(
-            initialValue: matchedProduct?['id']?.toString() ?? item['itemId']?.toString(),
+            initialValue:
+                matchedProduct?['id']?.toString() ?? item['itemId']?.toString(),
             decoration: InputDecoration(
               labelText: 'Store Catalog Item *',
-              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 8,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
             isExpanded: true,
             hint: const Text('Select matching product'),
             items: _inventory.map((inv) {
               final invId = inv['id']?.toString() ?? '';
-              final invName = inv['name']?.toString() ?? inv['item_name']?.toString() ?? '';
-              final invCat = inv['category'] ?? inv['category_name'] ?? inv['primeCategory'] ?? '';
+              final invName =
+                  inv['name']?.toString() ?? inv['item_name']?.toString() ?? '';
+              final invCat =
+                  inv['category'] ??
+                  inv['category_name'] ??
+                  inv['primeCategory'] ??
+                  '';
               final catStr = invCat.toString().isNotEmpty ? ' • $invCat' : '';
               final invSku = inv['barcode'] ?? inv['sku'] ?? '';
               return DropdownMenuItem(
                 value: invId,
-                child: Text('$invName$catStr ${invSku.isNotEmpty ? '($invSku)' : ''}', overflow: TextOverflow.ellipsis),
+                child: Text(
+                  '$invName$catStr ${invSku.isNotEmpty ? '($invSku)' : ''}',
+                  overflow: TextOverflow.ellipsis,
+                ),
               );
             }).toList(),
             onChanged: (val) {
@@ -1557,7 +1812,8 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                   _lineItems[index]['itemId'] = val;
                   _lineItems[index]['matchedProduct'] = selected;
                   _lineItems[index]['matchStatus'] = ProductMatchStatus.matched;
-                  _lineItems[index]['verifiedName'] = selected['name'] ?? selected['item_name'];
+                  _lineItems[index]['verifiedName'] =
+                      selected['name'] ?? selected['item_name'];
                 });
               }
             },
@@ -1574,10 +1830,16 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                   initialValue: item['verifiedSize']?.toString() ?? '',
                   decoration: InputDecoration(
                     labelText: 'Size',
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
-                  onChanged: (val) => _lineItems[index]['verifiedSize'] = val.trim(),
+                  onChanged: (val) =>
+                      _lineItems[index]['verifiedSize'] = val.trim(),
                 ),
               ),
               const SizedBox(width: 8),
@@ -1589,12 +1851,18 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     labelText: 'Qty',
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                   onChanged: (val) {
                     setState(() {
-                      _lineItems[index]['verifiedQuantity'] = int.tryParse(val.trim()) ?? 1;
+                      _lineItems[index]['verifiedQuantity'] =
+                          int.tryParse(val.trim()) ?? 1;
                     });
                   },
                 ),
@@ -1605,15 +1873,23 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                 flex: 3,
                 child: TextFormField(
                   initialValue: rate > 0 ? rate.toStringAsFixed(2) : '',
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: InputDecoration(
                     labelText: 'Rate (₹)',
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                   onChanged: (val) {
                     setState(() {
-                      _lineItems[index]['verifiedRate'] = double.tryParse(val.trim()) ?? 0.0;
+                      _lineItems[index]['verifiedRate'] =
+                          double.tryParse(val.trim()) ?? 0.0;
                     });
                   },
                 ),
@@ -1623,7 +1899,10 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
               Expanded(
                 flex: 3,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: AppTheme.primary.withValues(alpha: 0.05),
                     borderRadius: BorderRadius.circular(8),
@@ -1634,12 +1913,22 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                     crossAxisAlignment: CrossAxisAlignment.end,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Total', style: GoogleFonts.inter(fontSize: 9, color: AppTheme.onSurfaceVariant)),
+                      Text(
+                        'Total',
+                        style: GoogleFonts.inter(
+                          fontSize: 9,
+                          color: AppTheme.onSurfaceVariant,
+                        ),
+                      ),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
                           '₹${lineTotal.toStringAsFixed(2)}',
-                          style: GoogleFonts.outfit(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.primary),
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: AppTheme.primary,
+                          ),
                         ),
                       ),
                     ],
@@ -1683,7 +1972,11 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
         children: [
           Text(
             '4. Financial Verification & Discrepancy Reconciliation',
-            style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.primary),
+            style: GoogleFonts.outfit(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.primary,
+            ),
           ),
           const SizedBox(height: 16),
           // Discrepancy Alert Banner if items total does not match bill total
@@ -1703,7 +1996,10 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
                   Expanded(
                     child: Text(
                       'Bill Discrepancy: Extracted Grand Total is ₹${_extractedGrandTotal.toStringAsFixed(2)}, while verified items total ₹${_calculatedGrandTotal.toStringAsFixed(2)} (Diff: ₹${_totalDiscrepancy.toStringAsFixed(2)}). You can adjust Freight / Charges below to reconcile.',
-                      style: GoogleFonts.inter(fontSize: 12, color: Colors.amber.shade900),
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: Colors.amber.shade900,
+                      ),
                     ),
                   ),
                 ],
@@ -1714,10 +2010,14 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
               Expanded(
                 child: TextFormField(
                   controller: _discountController,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: InputDecoration(
                     labelText: 'Overall Discount (₹)',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
@@ -1726,10 +2026,14 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
               Expanded(
                 child: TextFormField(
                   controller: _additionalChargesController,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: InputDecoration(
                     labelText: 'Freight / Charges (₹)',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
@@ -1746,19 +2050,39 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
             child: Column(
               children: [
                 _buildSummaryLine('Total Items / Pieces', '$_totalPieces pcs'),
-                _buildSummaryLine('Items Subtotal', '₹${_itemsSubtotal.toStringAsFixed(2)}'),
+                _buildSummaryLine(
+                  'Items Subtotal',
+                  '₹${_itemsSubtotal.toStringAsFixed(2)}',
+                ),
                 if (_overallDiscount > 0)
-                  _buildSummaryLine('Overall Discount', '-₹${_overallDiscount.toStringAsFixed(2)}', isNegative: true),
+                  _buildSummaryLine(
+                    'Overall Discount',
+                    '-₹${_overallDiscount.toStringAsFixed(2)}',
+                    isNegative: true,
+                  ),
                 if (_additionalCharges > 0)
-                  _buildSummaryLine('Freight / Charges', '+₹${_additionalCharges.toStringAsFixed(2)}'),
+                  _buildSummaryLine(
+                    'Freight / Charges',
+                    '+₹${_additionalCharges.toStringAsFixed(2)}',
+                  ),
                 const Divider(height: 20),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Verified Grand Total', style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.w700)),
+                    Text(
+                      'Verified Grand Total',
+                      style: GoogleFonts.outfit(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     Text(
                       '₹${_calculatedGrandTotal.toStringAsFixed(2)}',
-                      style: GoogleFonts.outfit(fontSize: 20, fontWeight: FontWeight.w900, color: AppTheme.primary),
+                      style: GoogleFonts.outfit(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                        color: AppTheme.primary,
+                      ),
                     ),
                   ],
                 ),
@@ -1803,13 +2127,23 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
     );
   }
 
-  Widget _buildSummaryLine(String label, String value, {bool isNegative = false}) {
+  Widget _buildSummaryLine(
+    String label,
+    String value, {
+    bool isNegative = false,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: GoogleFonts.inter(fontSize: 12, color: AppTheme.onSurfaceVariant)),
+          Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              color: AppTheme.onSurfaceVariant,
+            ),
+          ),
           Text(
             value,
             style: GoogleFonts.inter(
@@ -1832,28 +2166,39 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
           onPressed: _isSaving ? null : () => context.pop(),
           style: OutlinedButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
           ),
           child: const Text('Back to Upload'),
         );
 
         final draftButton = OutlinedButton.icon(
-          onPressed: _isSaving ? null : () => _submitPurchase(confirmImmediately: false),
+          onPressed: _isSaving
+              ? null
+              : () => _submitPurchase(confirmImmediately: false),
           icon: const Icon(Icons.save_outlined, size: 18),
           label: const Text('Save as Draft'),
           style: OutlinedButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
           ),
         );
 
         final confirmButton = ElevatedButton.icon(
-          onPressed: _isSaving ? null : () => _submitPurchase(confirmImmediately: true),
+          onPressed: _isSaving
+              ? null
+              : () => _submitPurchase(confirmImmediately: true),
           icon: _isSaving
               ? const SizedBox(
                   width: 18,
                   height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
                 )
               : const Icon(Icons.check_circle_outline, size: 18),
           label: Text(
@@ -1864,7 +2209,9 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
             backgroundColor: Colors.green.shade700,
             foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
           ),
         );
 
@@ -1890,11 +2237,7 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 12,
           runSpacing: 10,
-          children: [
-            backButton,
-            draftButton,
-            confirmButton,
-          ],
+          children: [backButton, draftButton, confirmButton],
         );
       },
     );
@@ -1904,7 +2247,8 @@ class _PurchaseBillVerificationScreenState extends State<PurchaseBillVerificatio
 class _QuickAddSupplierDialog extends StatefulWidget {
   final Map<String, dynamic> extractedSupplier;
   final Map<String, dynamic> extractedInvoice;
-  final Future<Map<String, dynamic>> Function(Map<String, dynamic> payload) onSave;
+  final Future<Map<String, dynamic>> Function(Map<String, dynamic> payload)
+  onSave;
 
   const _QuickAddSupplierDialog({
     required this.extractedSupplier,
@@ -1913,7 +2257,8 @@ class _QuickAddSupplierDialog extends StatefulWidget {
   });
 
   @override
-  State<_QuickAddSupplierDialog> createState() => _QuickAddSupplierDialogState();
+  State<_QuickAddSupplierDialog> createState() =>
+      _QuickAddSupplierDialogState();
 }
 
 class _QuickAddSupplierDialogState extends State<_QuickAddSupplierDialog> {
@@ -1935,20 +2280,36 @@ class _QuickAddSupplierDialogState extends State<_QuickAddSupplierDialog> {
     super.initState();
     final extSup = widget.extractedSupplier;
     final extInv = widget.extractedInvoice;
-    final rawBiz = (extSup['business_name'] ?? extSup['name'] ?? '').toString().trim();
-    final rawName = (extSup['name'] ?? extSup['business_name'] ?? '').toString().trim();
+    final rawBiz = (extSup['business_name'] ?? extSup['name'] ?? '')
+        .toString()
+        .trim();
+    final rawName = (extSup['name'] ?? extSup['business_name'] ?? '')
+        .toString()
+        .trim();
 
     _businessNameCtrl = TextEditingController(text: rawBiz);
     _nameCtrl = TextEditingController(text: rawName);
-    _gstinCtrl = TextEditingController(text: (extSup['gstin'] ?? '').toString().trim());
-    _phoneCtrl = TextEditingController(text: (extSup['phone'] ?? '').toString().trim());
-    _emailCtrl = TextEditingController(text: (extSup['email'] ?? '').toString().trim());
-    _stateCtrl = TextEditingController(text: (extSup['state'] ?? '').toString().trim());
+    _gstinCtrl = TextEditingController(
+      text: (extSup['gstin'] ?? '').toString().trim(),
+    );
+    _phoneCtrl = TextEditingController(
+      text: (extSup['phone'] ?? '').toString().trim(),
+    );
+    _emailCtrl = TextEditingController(
+      text: (extSup['email'] ?? '').toString().trim(),
+    );
+    _stateCtrl = TextEditingController(
+      text: (extSup['state'] ?? '').toString().trim(),
+    );
     _stateCodeCtrl = TextEditingController(
       text: OcrExtractionService.resolveExtractedStateCode(extSup),
     );
-    _termsCtrl = TextEditingController(text: (extInv['payment_terms'] ?? '').toString().trim());
-    _addrCtrl = TextEditingController(text: (extSup['address'] ?? '').toString().trim());
+    _termsCtrl = TextEditingController(
+      text: (extInv['payment_terms'] ?? '').toString().trim(),
+    );
+    _addrCtrl = TextEditingController(
+      text: (extSup['address'] ?? '').toString().trim(),
+    );
   }
 
   @override
@@ -1970,7 +2331,9 @@ class _QuickAddSupplierDialogState extends State<_QuickAddSupplierDialog> {
     final contact = _nameCtrl.text.trim();
     final effectiveName = contact.isNotEmpty ? contact : biz;
     if (effectiveName.isEmpty) {
-      setState(() => _validationError = 'Please enter a Business or Supplier name.');
+      setState(
+        () => _validationError = 'Please enter a Business or Supplier name.',
+      );
       return;
     }
 

@@ -55,7 +55,7 @@ class PdfService {
     );
     final prefs = await SharedPreferences.getInstance();
 
-    final storeName = prefs.getString('store_name') ?? 'Smart Store';
+    final storeName = prefs.getString('store_name') ?? 'Smart Counter';
     final storeAddress = (prefs.getString('store_address') ?? '').trim();
     final storePhone = (prefs.getString('store_phone') ?? '').trim();
     final storeGSTIN = (prefs.getString('store_gstin') ?? '').trim();
@@ -269,7 +269,7 @@ class PdfService {
         extraViews: extraViews,
         filter: filter,
         hideProfit: hideProfit,
-        storeName: prefs.getString('store_name') ?? 'Smart Store',
+        storeName: prefs.getString('store_name') ?? 'Smart Counter',
         storeAddress: prefs.getString('store_address') ?? '',
       );
       await Printing.sharePdf(
@@ -296,7 +296,7 @@ class PdfService {
         extraViews: extraViews,
         filter: filter,
         hideProfit: hideProfit,
-        storeName: prefs.getString('store_name') ?? 'Smart Store',
+        storeName: prefs.getString('store_name') ?? 'Smart Counter',
         storeAddress: prefs.getString('store_address') ?? '',
       );
       await Printing.layoutPdf(
@@ -314,7 +314,7 @@ class PdfService {
     AnalyticsExtraViewsData? extraViews,
     AnalyticsFilter? filter,
     bool hideProfit = false,
-    String storeName = 'Smart Store',
+    String storeName = 'Smart Counter',
     String storeAddress = '',
   }) async {
     final pdf = pw.Document();

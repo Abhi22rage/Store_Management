@@ -1054,7 +1054,7 @@ class DataRepository extends ChangeNotifier {
     final backupData = <String, dynamic>{
       'export_timestamp': DateTime.now().toIso8601String(),
       'store_settings': {
-        'store_name': prefs.getString('store_name') ?? 'Smart Store',
+        'store_name': prefs.getString('store_name') ?? 'Smart Counter',
         'store_address': prefs.getString('store_address') ?? '',
         'store_phone': prefs.getString('store_phone') ?? '',
         'store_gstin': prefs.getString('store_gstin') ?? '',
@@ -1135,7 +1135,7 @@ class DataRepository extends ChangeNotifier {
   Future<Map<String, dynamic>> getStoreSettings() async {
     final prefs = await SharedPreferences.getInstance();
     return {
-      'store_name': prefs.getString('store_name') ?? 'Smart Store',
+      'store_name': prefs.getString('store_name') ?? 'Smart Counter',
       'owner_name': prefs.getString('owner_name') ?? '',
       'store_address': prefs.getString('store_address') ?? '',
       'store_phone': prefs.getString('store_phone') ?? '',

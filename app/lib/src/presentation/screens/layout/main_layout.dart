@@ -51,19 +51,26 @@ class MainLayout extends StatelessWidget {
               mainAxisAlignment: isCompact ? MainAxisAlignment.center : MainAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                    color: AppTheme.secondary,
-                    borderRadius: BorderRadius.circular(12),
+                    shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: AppTheme.secondary.withValues(alpha: 0.3),
+                        color: const Color(0xFF1D4ED8).withValues(alpha: 0.22),
                         blurRadius: 12,
                         offset: const Offset(0, 4),
                       ),
                     ],
                   ),
-                  child: const Icon(Icons.storefront, color: AppTheme.onSecondary, size: 24),
+                  child: ClipOval(
+                    child: Image.asset(
+                      'assets/images/app_icon.png',
+                      width: 40,
+                      height: 40,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
                 ),
                 if (!isCompact) ...[
                   const SizedBox(width: 14),
@@ -80,12 +87,12 @@ class MainLayout extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'STORE',
+                        'COUNTER',
                         style: GoogleFonts.outfit(
                           color: AppTheme.secondary,
                           fontWeight: FontWeight.w900,
-                          fontSize: 14,
-                          letterSpacing: 3.0,
+                          fontSize: 13,
+                          letterSpacing: 2.2,
                         ),
                       ),
                     ],
