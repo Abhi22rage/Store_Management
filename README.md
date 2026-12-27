@@ -2,7 +2,7 @@
   <img src="app/assets/images/app_icon.png" alt="Smart Counter Logo" width="200" height="200" />
 </p>
 
-<h1 align="center">Smart Counter</h1>
+<h1 align="Left">Smart Counter</h1>
 
 Smart Counter is a modern, multi-branch retail **Point of Sale (POS), inventory, purchasing, and analytics platform** built for clothing and textile stores. It brings product variants, sales invoicing, UPI payments, AI-assisted purchase bill scanning, supplier management, stock transfers, financial reporting, and role-based staff operations together in one cross-platform application.
 
