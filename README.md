@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="app/assets/images/app_icon.png" alt="Smart Counter Logo" width="120" height="120" />
+  <img src="app/assets/images/app_icon.png" alt="Smart Counter Logo" width="200" height="200" />
 </p>
 
 <h1 align="center">Smart Counter</h1>
