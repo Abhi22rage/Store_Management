@@ -565,8 +565,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                             );
                           }).toList(),
                           onChanged: (v) {
-                            if (v != null)
+                            if (v != null) {
                               setState(() => _selectedSupplierId = v);
+                            }
                           },
                         ),
                         const SizedBox(height: 12),
@@ -660,8 +661,9 @@ class _PurchaseEditDialogState extends State<PurchaseEditDialog> {
                               onChanged: _hasRecordedPayments
                                   ? null
                                   : (v) {
-                                      if (v != null)
+                                      if (v != null) {
                                         setState(() => _paymentStatus = v);
+                                      }
                                     },
                             ),
                           ),

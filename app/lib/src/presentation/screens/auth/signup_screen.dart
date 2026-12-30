@@ -40,23 +40,59 @@ class _SignupScreenState extends State<SignupScreen> {
     _fetchBranches();
   }
 
+  static const String _fallbackMainId = 'fallback-main-branch';
+
+  static List<Map<String, dynamic>> normalizeBranches(
+    List<Map<String, dynamic>> raw,
+  ) {
+    final seen = <String>{};
+    final result = <Map<String, dynamic>>[];
+    for (int i = 0; i < raw.length; i++) {
+      final entry = raw[i];
+      final rawName = (entry['name'] ?? '').toString().trim();
+      final name = rawName.isNotEmpty ? rawName : 'Branch ${i + 1}';
+      final rawId = (entry['id'] ?? '').toString().trim();
+      final id = rawId.isNotEmpty ? rawId : 'fallback-branch-$i';
+      if (seen.add(id)) {
+        result.add({'id': id, 'name': name});
+      }
+    }
+    return result;
+  }
+
+  static List<Map<String, dynamic>> get _defaultBranches => [
+        {'id': _fallbackMainId, 'name': 'Main Branch'},
+      ];
+
   Future<void> _fetchBranches() async {
     try {
-      final response = await supabase.Supabase.instance.client
-          .from('branches')
-          .select('id, name')
-          .order('name', ascending: true);
+      dynamic response;
+      try {
+        response = await supabase.Supabase.instance.client
+            .rpc('get_signup_branches');
+      } catch (_) {
+        response = await supabase.Supabase.instance.client
+            .from('branches')
+            .select('id, name')
+            .order('name', ascending: true);
+      }
 
-      final List<Map<String, dynamic>> loadedBranches =
-          List<Map<String, dynamic>>.from(response);
+      final parsed = response is List
+          ? normalizeBranches(
+              response
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList(),
+            )
+          : <Map<String, dynamic>>[];
+
+      final loadedBranches = parsed.isNotEmpty ? parsed : _defaultBranches;
 
       if (mounted) {
         setState(() {
           _branches = loadedBranches;
-          if (_branches.isNotEmpty) {
-            _selectedBranchId = _branches.first['id']?.toString();
-            _selectedBranchName = _branches.first['name']?.toString();
-          }
+          _selectedBranchId = _branches.first['id']?.toString();
+          _selectedBranchName = _branches.first['name']?.toString();
           _isLoadingBranches = false;
         });
       }
@@ -64,12 +100,9 @@ class _SignupScreenState extends State<SignupScreen> {
       debugPrint('[SignupScreen] Error fetching branches: $e');
       if (mounted) {
         setState(() {
-          // Fallback if table is still loading or offline
-          _branches = [
-            {'id': '', 'name': 'Main Store'},
-            {'id': '', 'name': 'Warehouse'},
-          ];
-          _selectedBranchName = 'Main Store';
+          _branches = _defaultBranches;
+          _selectedBranchId = _branches.first['id']?.toString();
+          _selectedBranchName = _branches.first['name']?.toString();
           _isLoadingBranches = false;
         });
       }
@@ -98,11 +131,18 @@ class _SignupScreenState extends State<SignupScreen> {
       return;
     }
 
+    final branchIdToSend =
+        (_selectedBranchId != null &&
+                _selectedBranchId!.isNotEmpty &&
+                !_selectedBranchId!.startsWith('fallback-'))
+            ? _selectedBranchId
+            : null;
+
     final errorMessage = await widget.authService.signup(
       credential: email,
       password: password,
       role: _selectedRole,
-      branchId: _selectedBranchId,
+      branchId: branchIdToSend,
       branchName: _selectedBranchName,
       name: name,
     );
@@ -164,165 +204,327 @@ class _SignupScreenState extends State<SignupScreen> {
     }
   }
 
+  static const Color _inputBorder = Color(0xFFCBD5E1);
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.background,
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return Container(
-                width: constraints.maxWidth > 500 ? 500 : double.infinity,
-                padding: const EdgeInsets.all(40),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 30,
-                      offset: const Offset(0, 10),
+      body: CustomScrollView(
+        slivers: [
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Column(
+              children: [
+                const Spacer(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 28, 20, 16),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Create Account',
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.outfit(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w800,
+                              height: 1.15,
+                              color: AppTheme.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Create your account to manage your store',
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: AppTheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 22),
+                          Container(
+                            padding: const EdgeInsets.all(22),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: AppTheme.outlineVariant),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF0F172A)
+                                      .withValues(alpha: 0.05),
+                                  blurRadius: 28,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _buildInputLabel('Full Name'),
+                                const SizedBox(height: 6),
+                                _buildTextField(
+                                  controller: _nameController,
+                                  hint: 'Enter your full name',
+                                  icon: Icons.person_outline_rounded,
+                                  keyboardType: TextInputType.name,
+                                  textInputAction: TextInputAction.next,
+                                ),
+                                const SizedBox(height: 16),
+                                _buildInputLabel('Email Address'),
+                                const SizedBox(height: 6),
+                                _buildTextField(
+                                  controller: _emailController,
+                                  hint: 'name@business.com',
+                                  icon: Icons.email_outlined,
+                                  keyboardType: TextInputType.emailAddress,
+                                  textInputAction: TextInputAction.next,
+                                ),
+                                const SizedBox(height: 16),
+                                _buildInputLabel('Password'),
+                                const SizedBox(height: 6),
+                                _buildTextField(
+                                  controller: _passwordController,
+                                  hint: 'Create a password',
+                                  icon: Icons.lock_outline_rounded,
+                                  obscureText: _obscurePassword,
+                                  textInputAction: TextInputAction.done,
+                                  suffixIcon: IconButton(
+                                    icon: Icon(
+                                      _obscurePassword
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                      color: const Color(0xFF64748B),
+                                      size: 20,
+                                    ),
+                                    onPressed: () => setState(
+                                      () => _obscurePassword = !_obscurePassword,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                _buildInputLabel('Role'),
+                                const SizedBox(height: 6),
+                                _buildRoleDropdown(),
+                                const SizedBox(height: 16),
+                                _buildInputLabel('Branch'),
+                                const SizedBox(height: 6),
+                                _buildBranchDropdown(),
+                                const SizedBox(height: 24),
+                                SizedBox(
+                                  height: 48,
+                                  child: ElevatedButton(
+                                    onPressed:
+                                        _isLoading ? null : _handleSignup,
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppTheme.primary,
+                                      foregroundColor: AppTheme.onPrimary,
+                                      disabledBackgroundColor: AppTheme.primary
+                                          .withValues(alpha: 0.65),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      elevation: 0,
+                                    ),
+                                    child: _isLoading
+                                        ? const SizedBox(
+                                            height: 20,
+                                            width: 20,
+                                            child: CircularProgressIndicator(
+                                              color: Colors.white,
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Text(
+                                                'SIGN UP',
+                                                style:
+                                                    GoogleFonts.plusJakartaSans(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w700,
+                                                  letterSpacing: 0.8,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              const Icon(
+                                                Icons.arrow_forward_rounded,
+                                                size: 18,
+                                                color: AppTheme.accent,
+                                              ),
+                                            ],
+                                          ),
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'Already have an account? ',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        color: AppTheme.onSurfaceVariant,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    InkWell(
+                                      onTap: () => context.go('/login'),
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 4,
+                                        ),
+                                        child: Text(
+                                          'Sign in',
+                                          style: GoogleFonts.plusJakartaSans(
+                                            color: AppTheme.secondary,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 15,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
+                  ),
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Create Account',
-                      style: GoogleFonts.rubik(
-                        fontSize: 32,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.primary,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Create your account to manage your store',
-                      style: GoogleFonts.nunitoSans(
-                        fontSize: 14,
-                        color: AppTheme.onSurfaceVariant,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 32),
-                    _buildTextField(
-                      controller: _nameController,
-                      label: 'Full Name',
-                      icon: Icons.person_outline_rounded,
-                      keyboardType: TextInputType.name,
-                    ),
-                    const SizedBox(height: 20),
-                    _buildTextField(
-                      controller: _emailController,
-                      label: 'Email Address',
-                      icon: Icons.email_outlined,
-                      keyboardType: TextInputType.emailAddress,
-                    ),
-                    const SizedBox(height: 20),
-                    _buildTextField(
-                      controller: _passwordController,
-                      label: 'Password',
-                      icon: Icons.lock_outline,
-                      obscureText: _obscurePassword,
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                          color: const Color(0xFF767683),
-                        ),
-                        onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    _buildRoleDropdown(),
-                    const SizedBox(height: 20),
-                    _buildBranchDropdown(),
-                    const SizedBox(height: 40),
-                    ElevatedButton(
-                      onPressed: _isLoading ? null : _handleSignup,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primary,
-                        foregroundColor: AppTheme.onPrimary,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        elevation: 0,
-                      ),
-                      child: _isLoading
-                          ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                          : Text(
-                              'SIGN UP',
-                              style: GoogleFonts.nunitoSans(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 1.0,
+                const Spacer(),
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 20,
+                              height: 2,
+                              decoration: BoxDecoration(
+                                color: AppTheme.secondary,
+                                borderRadius: BorderRadius.circular(2),
                               ),
                             ),
-                    ),
-                    const SizedBox(height: 24),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          'Already have an account? ',
-                          style: GoogleFonts.nunitoSans(color: AppTheme.onSurfaceVariant, fontSize: 13),
-                        ),
-                        TextButton(
-                          onPressed: () => context.go('/login'),
-                          child: Text(
-                            'Sign in',
-                            style: GoogleFonts.nunitoSans(
-                              color: AppTheme.accent,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                'One dashboard for your Business',
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.primary,
+                                ),
+                              ),
                             ),
+                            const SizedBox(width: 8),
+                            Container(
+                              width: 20,
+                              height: 2,
+                              decoration: BoxDecoration(
+                                color: AppTheme.secondary,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Inventory · Billing · UPI · Analytics',
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 0.4,
+                            color: AppTheme.onSurfaceVariant,
                           ),
                         ),
                       ],
                     ),
-                  ],
+                  ),
                 ),
-              );
-            },
+              ],
+            ),
           ),
-        ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInputLabel(String text) {
+    return Text(
+      text,
+      style: GoogleFonts.plusJakartaSans(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        color: AppTheme.primary,
       ),
     );
   }
 
   Widget _buildTextField({
     required TextEditingController controller,
-    required String label,
+    required String hint,
     required IconData icon,
     bool obscureText = false,
     Widget? suffixIcon,
     TextInputType? keyboardType,
+    TextInputAction? textInputAction,
   }) {
     return TextField(
       controller: controller,
       obscureText: obscureText,
       keyboardType: keyboardType,
-      style: GoogleFonts.inter(fontSize: 14),
+      textInputAction: textInputAction,
+      style: GoogleFonts.plusJakartaSans(
+        fontSize: 14,
+        color: AppTheme.onSurface,
+      ),
       decoration: InputDecoration(
-        labelText: label,
-        labelStyle: GoogleFonts.nunitoSans(color: AppTheme.outline, fontSize: 14),
-        prefixIcon: Icon(icon, color: AppTheme.outline, size: 20),
+        hintText: hint,
+        hintStyle: GoogleFonts.plusJakartaSans(
+          color: AppTheme.outline,
+          fontSize: 13.5,
+        ),
+        prefixIcon: Icon(icon, color: AppTheme.outline, size: 19),
         suffixIcon: suffixIcon,
         filled: true,
-        fillColor: AppTheme.surfaceContainerLow,
+        fillColor: AppTheme.surface,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+          borderSide: const BorderSide(color: _inputBorder),
         ),
-        focusColor: AppTheme.primary,
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: _inputBorder),
+        ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppTheme.primary, width: 1.5),
+          borderSide: const BorderSide(color: AppTheme.secondary, width: 1.8),
         ),
       ),
     );
@@ -330,17 +532,25 @@ class _SignupScreenState extends State<SignupScreen> {
 
   Widget _buildRoleDropdown() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       decoration: BoxDecoration(
-        color: AppTheme.surfaceContainerLow,
+        color: AppTheme.surface,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _inputBorder),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: _selectedRole,
-          icon: const Icon(Icons.keyboard_arrow_down, color: AppTheme.outline),
+          icon: const Icon(
+            Icons.keyboard_arrow_down_rounded,
+            color: AppTheme.outline,
+          ),
           isExpanded: true,
-          style: GoogleFonts.nunitoSans(fontSize: 14, color: AppTheme.primary, fontWeight: FontWeight.w600),
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 14,
+            color: AppTheme.onSurface,
+            fontWeight: FontWeight.w500,
+          ),
           dropdownColor: Colors.white,
           borderRadius: BorderRadius.circular(12),
           items: _roles.map((role) {
@@ -348,9 +558,18 @@ class _SignupScreenState extends State<SignupScreen> {
               value: role['value'],
               child: Row(
                 children: [
-                  const Icon(Icons.badge_outlined, color: Color(0xFF767683), size: 20),
+                  const Icon(
+                    Icons.badge_outlined,
+                    color: AppTheme.outline,
+                    size: 19,
+                  ),
                   const SizedBox(width: 12),
-                  Text(role['label']!),
+                  Expanded(
+                    child: Text(
+                      role['label']!,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ],
               ),
             );
@@ -366,11 +585,19 @@ class _SignupScreenState extends State<SignupScreen> {
   }
 
   Widget _buildBranchDropdown() {
+    final safeBranches = normalizeBranches(_branches);
+    final ids = safeBranches.map((b) => b['id']?.toString() ?? '').toList();
+    final selectedValue =
+        (_selectedBranchId != null && ids.contains(_selectedBranchId))
+            ? _selectedBranchId
+            : (ids.isNotEmpty ? ids.first : null);
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       decoration: BoxDecoration(
-        color: AppTheme.surfaceContainerLow,
+        color: AppTheme.surface,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _inputBorder),
       ),
       child: _isLoadingBranches
           ? const Padding(
@@ -383,48 +610,67 @@ class _SignupScreenState extends State<SignupScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                   SizedBox(width: 12),
-                  Text('Loading branches...', style: TextStyle(color: AppTheme.outline, fontSize: 13)),
+                  Text(
+                    'Loading branches...',
+                    style: TextStyle(color: AppTheme.outline, fontSize: 13),
+                  ),
                 ],
               ),
             )
           : DropdownButtonHideUnderline(
               child: DropdownButton<String>(
-                value: _selectedBranchId ?? (_branches.isNotEmpty ? _branches.first['id']?.toString() : null),
+                value: selectedValue,
                 hint: const Row(
                   children: [
-                    Icon(Icons.storefront_outlined, color: Color(0xFF767683), size: 20),
+                    Icon(
+                      Icons.storefront_outlined,
+                      color: AppTheme.outline,
+                      size: 19,
+                    ),
                     SizedBox(width: 12),
                     Text('Select Branch'),
                   ],
                 ),
-                icon: const Icon(Icons.keyboard_arrow_down, color: AppTheme.outline),
+                icon: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: AppTheme.outline,
+                ),
                 isExpanded: true,
-                style: GoogleFonts.nunitoSans(
+                style: GoogleFonts.plusJakartaSans(
                   fontSize: 14,
-                  color: AppTheme.primary,
-                  fontWeight: FontWeight.w600,
+                  color: AppTheme.onSurface,
+                  fontWeight: FontWeight.w500,
                 ),
                 dropdownColor: Colors.white,
                 borderRadius: BorderRadius.circular(12),
-                items: _branches.map((branch) {
+                items: safeBranches.map((branch) {
                   final branchId = branch['id']?.toString() ?? '';
                   final branchName = branch['name']?.toString() ?? 'Branch';
                   return DropdownMenuItem<String>(
                     value: branchId,
                     child: Row(
                       children: [
-                        const Icon(Icons.storefront_outlined, color: Color(0xFF767683), size: 20),
+                        const Icon(
+                          Icons.storefront_outlined,
+                          color: AppTheme.outline,
+                          size: 19,
+                        ),
                         const SizedBox(width: 12),
-                        Text(branchName),
+                        Expanded(
+                          child: Text(
+                            branchName,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
                   );
                 }).toList(),
                 onChanged: (String? newBranchId) {
                   if (newBranchId != null) {
-                    final branch = _branches.firstWhere(
+                    final branch = safeBranches.firstWhere(
                       (b) => b['id']?.toString() == newBranchId,
-                      orElse: () => {'id': newBranchId, 'name': 'Main Store'},
+                      orElse: () => {'id': newBranchId, 'name': 'Main Branch'},
                     );
                     setState(() {
                       _selectedBranchId = newBranchId;

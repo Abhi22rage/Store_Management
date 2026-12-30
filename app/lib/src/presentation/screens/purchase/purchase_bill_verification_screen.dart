@@ -1279,8 +1279,9 @@ class _PurchaseBillVerificationScreenState
                             onChanged: (_) => setState(() {}),
                             validator: (val) {
                               final raw = (val ?? '').trim();
-                              if (raw.isEmpty)
+                              if (raw.isEmpty) {
                                 return 'Enter partial payment amount';
+                              }
                               final parsed = double.tryParse(raw);
                               if (parsed == null || parsed <= 0) {
                                 return 'Enter an amount greater than 0';

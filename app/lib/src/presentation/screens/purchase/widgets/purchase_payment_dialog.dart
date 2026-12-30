@@ -394,8 +394,9 @@ class _PurchasePaymentDialogState extends State<PurchasePaymentDialog> {
                         ),
                         validator: (val) {
                           final raw = (val ?? '').trim();
-                          if (raw.isEmpty)
+                          if (raw.isEmpty) {
                             return 'Enter partial payment amount';
+                          }
                           final parsed = double.tryParse(raw);
                           if (parsed == null || parsed <= 0) {
                             return 'Enter a valid amount greater than 0';

@@ -434,6 +434,22 @@ class AuthService extends ChangeNotifier {
 
       return null; // onAuthStateChange will handle the rest
     } on supabase.AuthException catch (e) {
+      final lowerMsg = e.message.toLowerCase();
+      if (lowerMsg.contains('invalid login credentials') ||
+          lowerMsg.contains('invalid credentials') ||
+          lowerMsg.contains('user not found')) {
+        try {
+          final exists = await supabase.Supabase.instance.client.rpc(
+            'check_user_exists',
+            params: {'p_credential': credential.trim()},
+          );
+          if (exists == false) {
+            return 'No user found with this email or phone number.';
+          }
+        } catch (lookupErr) {
+          debugPrint('[AuthService] check_user_exists lookup skipped: $lookupErr');
+        }
+      }
       return e.message;
     } catch (e) {
       return e.toString();
